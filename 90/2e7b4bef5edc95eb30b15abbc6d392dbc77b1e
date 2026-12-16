@@ -1,0 +1,20 @@
+src/lib/__tests__/hooks.test.ts
+  s_acc50852eb6006::t_ef2d9b615e42a5 17-26
+  s_acc50852eb6006::t_3fe755589d2190 421-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "902e7b4bef5edc95eb30b15abbc6d392dbc77b1e",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
