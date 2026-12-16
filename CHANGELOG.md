@@ -1,3 +1,9 @@
+## v1.57.5 (2026-12-16)
+
+### Bug Fixes
+
+- **hooks**: use the launcher for every install so committed hooks match (#271)
+
 ## v1.57.4 (2026-12-16)
 
 ### Bug Fixes
