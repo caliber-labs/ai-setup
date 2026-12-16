@@ -1,7 +1,14 @@
 import fs from 'fs';
 import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
 import { GoogleAuth } from 'google-auth-library';
-import type { LLMProvider, LLMCallOptions, LLMStreamOptions, LLMStreamCallbacks, LLMConfig, TokenUsage } from './types.js';
+import type {
+  LLMProvider,
+  LLMCallOptions,
+  LLMStreamOptions,
+  LLMStreamCallbacks,
+  LLMConfig,
+  TokenUsage,
+} from './types.js';
 import { trackUsage } from './usage.js';
 
 export class VertexProvider implements LLMProvider {
@@ -26,7 +33,14 @@ export class VertexProvider implements LLMProvider {
           throw new Error('VERTEX_SA_CREDENTIALS must be valid JSON');
         }
       } else {
-        // Treat as a file path (GOOGLE_APPLICATION_CREDENTIALS)
+        // Treat as a file path (GOOGLE_APPLICATION_CREDENTIALS). Only echo the
+        // value when it names a real file: anything else may be a key in
+        // another encoding (base64 is common), and errors are printed and logged.
+        if (!fs.existsSync(raw)) {
+          throw new Error(
+            'Vertex credentials are neither inline JSON nor a path to an existing file',
+          );
+        }
         try {
           creds = JSON.parse(fs.readFileSync(raw, 'utf-8'));
         } catch {
@@ -37,8 +51,13 @@ export class VertexProvider implements LLMProvider {
         credentials: creds,
         scopes: ['https://www.googleapis.com/auth/cloud-platform'],
       });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      this.client = new AnthropicVertex({ projectId, region, googleAuth: auth as any, timeout: 10 * 60 * 1000 });
+
+      this.client = new AnthropicVertex({
+        projectId,
+        region,
+        googleAuth: auth as any,
+        timeout: 10 * 60 * 1000,
+      });
     } else {
       this.client = new AnthropicVertex({ projectId, region, timeout: 10 * 60 * 1000 });
     }
@@ -50,7 +69,13 @@ export class VertexProvider implements LLMProvider {
     const response = await this.client.messages.create({
       model: options.model || this.defaultModel,
       max_tokens: options.maxTokens || 4096,
-      system: [{ type: 'text' as const, text: options.system, cache_control: { type: 'ephemeral' as const } }],
+      system: [
+        {
+          type: 'text' as const,
+          text: options.system,
+          cache_control: { type: 'ephemeral' as const },
+        },
+      ],
       messages: [{ role: 'user', content: options.prompt }],
     });
 
@@ -83,7 +108,13 @@ export class VertexProvider implements LLMProvider {
     const stream = this.client.messages.stream({
       model: options.model || this.defaultModel,
       max_tokens: options.maxTokens || 10240,
-      system: [{ type: 'text' as const, text: options.system, cache_control: { type: 'ephemeral' as const } }],
+      system: [
+        {
+          type: 'text' as const,
+          text: options.system,
+          cache_control: { type: 'ephemeral' as const },
+        },
+      ],
       messages,
     });
 

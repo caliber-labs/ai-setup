@@ -1,3 +1,35 @@
+## v1.57.0 (2026-12-16)
+
+### Features
+
+- **llm**: add MiniMax M4 alongside the Flash default
+- **llm**: refresh MiniMax Flash and M3 text defaults
+
+### Bug Fixes
+
+- **llm**: don't offer OpenAI models for OpenAI-compatible endpoints
+
+## v1.56.0 (2026-12-16)
+
+### Features
+
+- **telemetry**: identify by work email domain only
+
+## v1.55.4 (2026-12-16)
+
+### Bug Fixes
+
+- **telemetry**: send a scrubbed error label instead of the raw message
+
+## v1.55.3 (2026-12-16)
+
+### Bug Fixes
+
+- **hooks**: mark Caliber's pre-commit hook instead of trusting GIT_INDEX_FILE
+- **hooks**: keep the Stop hook script current on refresh
+- **hooks**: find the pre-commit hook through git rev-parse --git-path
+- **hooks**: a git hook is not a Claude Code hook cascade
+
 ## v1.55.2 (2026-09-24)
 
 ## v1.55.1 (2026-09-19)

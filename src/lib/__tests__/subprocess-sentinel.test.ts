@@ -1,8 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { execFileSync } from 'child_process';
 import {
+  CALIBER_GIT_HOOK_ENV,
   CALIBER_SUBPROCESS_ENV,
   CALIBER_SUBPROCESS_LEGACY_ENV,
   isCaliberSubprocess,
+  isGitHookInvocation,
   isHookCascadeFromUserClaudeSession,
   withCaliberSubprocessEnv,
 } from '../subprocess-sentinel.js';
@@ -102,6 +108,9 @@ describe('subprocess-sentinel', () => {
       delete process.env.CLAUDECODE;
       delete process.env[CALIBER_SUBPROCESS_ENV];
       delete process.env[CALIBER_SUBPROCESS_LEGACY_ENV];
+      // A real git hook exports these; a test run must not inherit them.
+      delete process.env[CALIBER_GIT_HOOK_ENV];
+      delete process.env.GIT_INDEX_FILE;
       // Default to non-TTY (the hook-runner case). Tests that need to assert
       // the TTY override flip it explicitly.
       originalIsTTY = process.stdin.isTTY;
@@ -141,6 +150,84 @@ describe('subprocess-sentinel', () => {
       process.env.CLAUDECODE = '1';
       Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
       expect(isHookCascadeFromUserClaudeSession()).toBe(false);
+    });
+
+    // ── git hooks are not Claude Code hooks ────────────────────────────
+    //
+    // `git commit` run from inside a Claude Code session hits all three
+    // cascade signals, so the pre-commit hook's `refresh --quiet` was
+    // skipped on every agent-driven commit, silently.
+
+    it("returns false in Caliber's pre-commit hook even though every cascade signal holds", () => {
+      process.env.CLAUDECODE = '1';
+      process.env[CALIBER_GIT_HOOK_ENV] = '1';
+      expect(isHookCascadeFromUserClaudeSession()).toBe(false);
+      delete process.env[CALIBER_GIT_HOOK_ENV];
+      expect(isHookCascadeFromUserClaudeSession()).toBe(true);
+    });
+  });
+
+  describe('isGitHookInvocation()', () => {
+    let originalCwd: string;
+    let repo: string;
+
+    function writeHook(content: string) {
+      fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), content);
+    }
+
+    beforeEach(() => {
+      delete process.env[CALIBER_GIT_HOOK_ENV];
+      delete process.env.GIT_INDEX_FILE;
+      originalCwd = process.cwd();
+      repo = fs.mkdtempSync(path.join(os.tmpdir(), 'caliber-sentinel-'));
+      execFileSync('git', ['init', '-q'], { cwd: repo });
+      fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true });
+      process.chdir(repo);
+    });
+
+    afterEach(() => {
+      process.chdir(originalCwd);
+      fs.rmSync(repo, { recursive: true, force: true });
+    });
+
+    it('is false in an ordinary process', () => {
+      expect(isGitHookInvocation()).toBe(false);
+    });
+
+    it("is true when Caliber's hook sets CALIBER_GIT_HOOK", () => {
+      process.env[CALIBER_GIT_HOOK_ENV] = '1';
+      expect(isGitHookInvocation()).toBe(true);
+    });
+
+    it('falls back to GIT_INDEX_FILE while the installed hook predates the marker', () => {
+      writeHook(
+        '#!/bin/sh\n# caliber:pre-commit:v3:start\ncaliber refresh --quiet\n# caliber:pre-commit:v3:end\n',
+      );
+      process.env.GIT_INDEX_FILE = '.git/index';
+      expect(isGitHookInvocation()).toBe(true);
+    });
+
+    it('ignores GIT_INDEX_FILE once the installed hook sets the marker', () => {
+      // A `claude -p` that another tool starts from a git hook inherits
+      // GIT_INDEX_FILE; its SessionEnd refresh must keep skipping.
+      writeHook(
+        `#!/bin/sh\n# caliber:pre-commit:v4:start\n${CALIBER_GIT_HOOK_ENV}=1 caliber refresh --quiet\n# caliber:pre-commit:v4:end\n`,
+      );
+      process.env.GIT_INDEX_FILE = '.git/index';
+      expect(isGitHookInvocation()).toBe(false);
+    });
+
+    it('ignores GIT_INDEX_FILE when no Caliber hook is installed', () => {
+      process.env.GIT_INDEX_FILE = '.git/index';
+      expect(isGitHookInvocation()).toBe(false);
+      writeHook('#!/bin/sh\nnpx lint-staged\n');
+      expect(isGitHookInvocation()).toBe(false);
+    });
+
+    it('ignores an exported-but-empty GIT_INDEX_FILE', () => {
+      writeHook('#!/bin/sh\n# caliber:pre-commit:v3:start\n# caliber:pre-commit:v3:end\n');
+      process.env.GIT_INDEX_FILE = '';
+      expect(isGitHookInvocation()).toBe(false);
     });
   });
 });

@@ -1,21 +1,44 @@
 import { trackEvent } from './index.js';
+import { errorCodeOf, scrubErrorMessage } from './scrub.js';
 
 // --- Init flow events ---
 
-export function trackInitProviderSelected(provider: string, model: string, isFirstRun?: boolean): void {
+export function trackInitProviderSelected(
+  provider: string,
+  model: string,
+  isFirstRun?: boolean,
+): void {
   trackEvent('init_provider_selected', { provider, model, is_first_run: isFirstRun });
 }
 
-export function trackInitProjectDiscovered(languageCount: number, dependencyCount: number, fileCount: number): void {
-  trackEvent('init_project_discovered', { language_count: languageCount, dependency_count: dependencyCount, file_count: fileCount });
+export function trackInitProjectDiscovered(
+  languageCount: number,
+  dependencyCount: number,
+  fileCount: number,
+): void {
+  trackEvent('init_project_discovered', {
+    language_count: languageCount,
+    dependency_count: dependencyCount,
+    file_count: fileCount,
+  });
 }
 
 export function trackInitAgentSelected(agents: string[], autoDetected?: boolean): void {
   trackEvent('init_agent_selected', { agents: agents.join(','), auto_detected: autoDetected });
 }
 
-export function trackInitScoreComputed(score: number, passingCount: number, failingCount: number, earlyExit: boolean): void {
-  trackEvent('init_score_computed', { score, passing_count: passingCount, failing_count: failingCount, early_exit: earlyExit });
+export function trackInitScoreComputed(
+  score: number,
+  passingCount: number,
+  failingCount: number,
+  earlyExit: boolean,
+): void {
+  trackEvent('init_score_computed', {
+    score,
+    passing_count: passingCount,
+    failing_count: failingCount,
+    early_exit: earlyExit,
+  });
 }
 
 export function trackInitGenerationStarted(isTargetedFix: boolean): void {
@@ -34,8 +57,18 @@ export function trackInitRefinementRound(roundNumber: number, wasValid: boolean)
   trackEvent('init_refinement_round', { round_number: roundNumber, was_valid: wasValid });
 }
 
-export function trackInitFilesWritten(fileCount: number, createdCount: number, modifiedCount: number, deletedCount: number): void {
-  trackEvent('init_files_written', { file_count: fileCount, created_count: createdCount, modified_count: modifiedCount, deleted_count: deletedCount });
+export function trackInitFilesWritten(
+  fileCount: number,
+  createdCount: number,
+  modifiedCount: number,
+  deletedCount: number,
+): void {
+  trackEvent('init_files_written', {
+    file_count: fileCount,
+    created_count: createdCount,
+    modified_count: modifiedCount,
+    deleted_count: deletedCount,
+  });
 }
 
 export function trackInitHookSelected(hookType: string): void {
@@ -60,8 +93,16 @@ export function trackRegenerateCompleted(action: string, durationMs: number): vo
   trackEvent('regenerate_completed', { action, duration_ms: durationMs });
 }
 
-export function trackRefreshCompleted(changesCount: number, durationMs: number, trigger?: 'hook' | 'manual' | 'ci'): void {
-  trackEvent('refresh_completed', { changes_count: changesCount, duration_ms: durationMs, trigger: trigger ?? 'manual' });
+export function trackRefreshCompleted(
+  changesCount: number,
+  durationMs: number,
+  trigger?: 'hook' | 'manual' | 'ci',
+): void {
+  trackEvent('refresh_completed', {
+    changes_count: changesCount,
+    duration_ms: durationMs,
+    trigger: trigger ?? 'manual',
+  });
 }
 
 export function trackScoreComputed(score: number, agent?: string[]): void {
@@ -154,4 +195,18 @@ export function trackLearnNewLearning(props: {
 
 export function trackInsightsViewed(totalSessions: number, learningCount: number): void {
   trackEvent('insights_viewed', { total_sessions: totalSessions, learning_count: learningCount });
+}
+
+// --- Command errors ---
+
+/** Raw error messages can hold paths, model output or credentials; only a scrubbed label is sent. */
+export function trackCommandError(command: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : 'Unknown error';
+  const code = errorCodeOf(err);
+  trackEvent('command_error', {
+    command,
+    error_type: err instanceof Error ? err.constructor.name : typeof err,
+    error_message: scrubErrorMessage(message),
+    ...(code ? { error_code: code } : {}),
+  });
 }

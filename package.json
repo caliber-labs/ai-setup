@@ -1,6 +1,6 @@
 {
   "name": "@rely-ai/caliber",
-  "version": "1.55.2",
+  "version": "1.57.0",
   "description": "AI context infrastructure for coding agents — keeps CLAUDE.md, Cursor rules, and skills in sync as your codebase evolves",
   "type": "module",
   "bin": {
@@ -74,12 +74,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/caliber-ai-org/ai-setup.git"
+    "url": "git+https://github.com/caliber-labs/ai-setup.git"
   },
   "bugs": {
-    "url": "https://github.com/caliber-ai-org/ai-setup/issues"
+    "url": "https://github.com/caliber-labs/ai-setup/issues"
   },
-  "homepage": "https://github.com/caliber-ai-org/ai-setup#readme",
+  "homepage": "https://github.com/caliber-labs/ai-setup#readme",
   "lint-staged": {
     "src/**/*.ts": [
       "eslint --fix",

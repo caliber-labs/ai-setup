@@ -5,8 +5,8 @@ Thanks for your interest in contributing! Here's how to get started.
 ## Setup
 
 ```bash
-git clone https://github.com/caliber-ai-org/ai-setup.git
-cd caliber
+git clone https://github.com/caliber-labs/ai-setup.git
+cd ai-setup
 npm install
 npm run dev      # Watch mode
 npm run test     # Run tests

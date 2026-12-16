@@ -50,7 +50,7 @@ describe('pre-commit hook generation', () => {
         if (typeof cmd === 'string' && (cmd.includes('which') || cmd.includes('where'))) {
           throw new Error('not found');
         }
-        return `${gitDir}\n`;
+        return `${path.join(gitDir, 'hooks')}\n`;
       });
 
       const origCwd = process.cwd();
@@ -91,7 +91,7 @@ describe('pre-commit hook generation', () => {
         if (typeof cmd === 'string' && (cmd.includes('which npx') || cmd.includes('where npx'))) {
           return '/opt/homebrew/bin/npx\n';
         }
-        return `${gitDir}\n`;
+        return `${path.join(gitDir, 'hooks')}\n`;
       });
 
       const origCwd = process.cwd();
@@ -189,7 +189,7 @@ describe('pre-commit hook generation', () => {
           return WIN_NODE + '\n';
         }
         if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-          return `${gitDir}\n`;
+          return `${path.join(gitDir, 'hooks')}\n`;
         }
         return '';
       });
@@ -244,7 +244,7 @@ describe('pre-commit hook generation', () => {
           return WIN_NODE + '\n';
         }
         if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-          return `${gitDir}\n`;
+          return `${path.join(gitDir, 'hooks')}\n`;
         }
         return '';
       });
@@ -299,7 +299,7 @@ describe('pre-commit hook generation', () => {
           throw new Error('not found');
         }
         if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-          return `${gitDir}\n`;
+          return `${path.join(gitDir, 'hooks')}\n`;
         }
         return '';
       });
@@ -347,7 +347,7 @@ describe('pre-commit hook generation', () => {
           return '/usr/local/bin/caliber.cmd\n';
         }
         if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-          return `${gitDir}\n`;
+          return `${path.join(gitDir, 'hooks')}\n`;
         }
         return '';
       });
@@ -386,7 +386,7 @@ describe('pre-commit hook generation', () => {
           return '/usr/local/bin/caliber\n';
         }
         if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-          return '.git\n';
+          return '.git/hooks\n';
         }
         return '';
       });
@@ -410,7 +410,7 @@ describe('pre-commit hook generation', () => {
           return '/usr/local/bin/caliber\n';
         }
         if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-          return `${gitDir}\n`;
+          return `${path.join(gitDir, 'hooks')}\n`;
         }
         return '';
       });
@@ -764,6 +764,21 @@ describe('pre-commit block on Windows paths', () => {
     vi.resetModules();
   });
 
+  it('installs into the core.hooksPath directory that git reports (#261)', async () => {
+    fs.mkdirSync(path.join(tmpDir, '.githooks'));
+    process.argv[1] = '/path/to/some/caliber';
+    mockedExecSync.mockImplementation((cmd: string) => {
+      if (typeof cmd === 'string' && cmd.includes('rev-parse')) return '.githooks\n';
+      return '/usr/local/bin/caliber\n';
+    });
+
+    const { installPreCommitHook, isPreCommitHookInstalled } = await import('../hooks.js');
+    installPreCommitHook();
+
+    expect(fs.existsSync(path.join(tmpDir, '.githooks', 'pre-commit'))).toBe(true);
+    expect(isPreCommitHookInstalled()).toBe(true);
+  });
+
   it('normalizes Windows backslashes in caliber path so bash quote-removal does not eat them', async () => {
     // Simulate Windows resolveCaliber result: absolute path with backslashes.
     // Without bashPath() the embedded path becomes `"C:\Users\foo\caliber.cmd"`
@@ -773,7 +788,7 @@ describe('pre-commit block on Windows paths', () => {
     process.argv[1] = '/path/to/some/caliber'; // not npx
     mockedExecSync.mockImplementation((cmd: string) => {
       if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-        return `${path.join(tmpDir, '.git')}\n`;
+        return `${path.join(tmpDir, '.git', 'hooks')}\n`;
       }
       // resolveCaliber `where caliber` lookup
       return `${winPath}\n`;
@@ -793,7 +808,7 @@ describe('pre-commit block on Windows paths', () => {
     process.argv[1] = '/some/.npm/_npx/abc/node_modules/.bin/caliber';
     mockedExecSync.mockImplementation((cmd: string) => {
       if (typeof cmd === 'string' && cmd.includes('rev-parse')) {
-        return `${path.join(tmpDir, '.git')}\n`;
+        return `${path.join(tmpDir, '.git', 'hooks')}\n`;
       }
       return `${winNpx}\n`;
     });
@@ -880,7 +895,7 @@ describe('pre-commit hook version marker (F-P0-4)', () => {
       if (typeof cmd === 'string' && (cmd.includes('which') || cmd.includes('where'))) {
         return '/usr/local/bin/caliber\n';
       }
-      return `${gitDir}\n`;
+      return `${path.join(gitDir, 'hooks')}\n`;
     });
     return { tmpDir, hooksDir, gitDir };
   }
@@ -896,7 +911,9 @@ describe('pre-commit hook version marker (F-P0-4)', () => {
       expect(result.upgraded).toBe(false);
       expect(isPreCommitHookCurrent()).toBe(true);
       const content = fs.readFileSync(path.join(hooksDir, 'pre-commit'), 'utf-8');
-      expect(content).toContain('# caliber:pre-commit:v3:start');
+      expect(content).toContain('# caliber:pre-commit:v4:start');
+      // Lets the cascade guard tell this hook apart from a Claude Code hook.
+      expect(content).toMatch(/CALIBER_GIT_HOOK=1 \S.* refresh --quiet/);
     } finally {
       process.chdir(origCwd);
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -956,7 +973,7 @@ describe('pre-commit hook version marker (F-P0-4)', () => {
       expect(result.alreadyInstalled).toBe(false);
 
       const newContent = fs.readFileSync(hookPath, 'utf-8');
-      expect(newContent).toContain('# caliber:pre-commit:v3:start');
+      expect(newContent).toContain('# caliber:pre-commit:v4:start');
       expect(newContent).not.toContain('old body that uses old refresh flags');
     } finally {
       process.chdir(origCwd);
@@ -978,7 +995,7 @@ describe('pre-commit hook version marker (F-P0-4)', () => {
       installPreCommitHook();
       const newContent = fs.readFileSync(hookPath, 'utf-8');
       expect(newContent).toContain('gitleaks detect --no-banner');
-      expect(newContent).toContain('# caliber:pre-commit:v3:start');
+      expect(newContent).toContain('# caliber:pre-commit:v4:start');
     } finally {
       process.chdir(origCwd);
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1059,7 +1076,7 @@ describe('pre-commit hook version marker (F-P0-4)', () => {
     }
   });
 
-  it('upgrades a v2 hook to v3 with the autostage guard', async () => {
+  it('upgrades a v2 hook to the current version with the autostage guard', async () => {
     const { installPreCommitHook } = await import('../hooks.js');
     const { tmpDir, hooksDir } = setupTmpRepo();
     const hookPath = path.join(hooksDir, 'pre-commit');
@@ -1073,12 +1090,84 @@ describe('pre-commit hook version marker (F-P0-4)', () => {
       const result = installPreCommitHook();
       expect(result.upgraded).toBe(true);
       const content = fs.readFileSync(hookPath, 'utf-8');
-      expect(content).toContain('# caliber:pre-commit:v3:start');
+      expect(content).toContain('# caliber:pre-commit:v4:start');
       expect(content).toContain('git config --get caliber.autostage');
       expect(content).not.toContain('unconditional git add body');
     } finally {
       process.chdir(origCwd);
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+// ── Stop hook script content (#242, #261) ───────────────────────────
+//
+// install() returns early once the hook is registered, so a fixed
+// caliber-check-sync.sh never reached existing projects. refresh's
+// migrateAllScriptHooks keeps that one machine-independent script current.
+
+describe('migrateAllScriptHooks — Stop hook script content', () => {
+  const scriptPath = path.join('.claude', 'hooks', 'caliber-check-sync.sh');
+  let originalCwd: string;
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+    originalCwd = process.cwd();
+    process.chdir(tmpDir);
+  });
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  async function installThenSetScript(content: string) {
+    const hooks = await import('../hooks.js');
+    hooks.installStopHook();
+    const current = fs.readFileSync(scriptPath, 'utf-8');
+    fs.writeFileSync(scriptPath, content);
+    return { hooks, current };
+  }
+
+  it('rewrites an outdated script and keeps it executable', async () => {
+    const { hooks, current } = await installThenSetScript('#!/bin/sh\n# old check\n');
+    hooks.migrateAllScriptHooks();
+    expect(fs.readFileSync(scriptPath, 'utf-8')).toBe(current);
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(scriptPath).mode & 0o111).not.toBe(0);
+    }
+    expect(fs.readdirSync(path.dirname(scriptPath)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('does not count a script update as a migrated command', async () => {
+    const { hooks } = await installThenSetScript('#!/bin/sh\n# old check\n');
+    expect(hooks.migrateAllScriptHooks().migratedHookCount).toBe(0);
+  });
+
+  it('does not recreate a script the user deleted', async () => {
+    const { hooks } = await installThenSetScript('');
+    fs.unlinkSync(scriptPath);
+    hooks.migrateAllScriptHooks();
+    expect(fs.existsSync(scriptPath)).toBe(false);
+  });
+
+  it('leaves the script alone when the Stop hook is not registered', async () => {
+    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
+    fs.writeFileSync(scriptPath, '#!/bin/sh\n# not ours to manage\n');
+    const hooks = await import('../hooks.js');
+    hooks.migrateAllScriptHooks();
+    expect(fs.readFileSync(scriptPath, 'utf-8')).toBe('#!/bin/sh\n# not ours to manage\n');
+  });
+
+  it('does not touch scripts that embed a machine-specific caliber path', async () => {
+    const hooks = await import('../hooks.js');
+    hooks.installSessionStartHook();
+    const freshness = path.join('.claude', 'hooks', 'caliber-session-freshness.sh');
+    fs.writeFileSync(freshness, '#!/bin/sh\n# teammate copy\n');
+    hooks.migrateAllScriptHooks();
+    expect(fs.readFileSync(freshness, 'utf-8')).toBe('#!/bin/sh\n# teammate copy\n');
   });
 });

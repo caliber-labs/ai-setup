@@ -2,8 +2,7 @@ import { PostHog } from 'posthog-node';
 import chalk from 'chalk';
 import {
   getMachineId,
-  getGitEmailInfo,
-  getRepoHash,
+  getGitEmailDomain,
   isTelemetryDisabled,
   wasNoticeShown,
   markNoticeShown,
@@ -30,28 +29,20 @@ export function initTelemetry(): void {
   // Show first-run notice
   if (!wasNoticeShown()) {
     console.log(
-      chalk.dim('  Caliber collects anonymous usage data to improve the product.') +
+      chalk.dim(
+        '  Caliber sends usage analytics (commands run, and your git email domain for work addresses).',
+      ) +
         '\n' +
         chalk.dim('  Disable with --no-traces or CALIBER_TELEMETRY_DISABLED=1\n'),
     );
     markNoticeShown();
   }
 
-  const { hash: gitEmailHash, domain: emailDomain } = getGitEmailInfo();
-  const repoHash = getRepoHash();
-
-  superProperties = {
-    ...(repoHash ? { repo_hash: repoHash } : {}),
-    ...(emailDomain ? { email_domain: emailDomain } : {}),
-  };
-
-  client.identify({
-    distinctId: machineId,
-    properties: {
-      ...(gitEmailHash ? { git_email_hash: gitEmailHash } : {}),
-      ...(emailDomain ? { email_domain: emailDomain } : {}),
-    },
-  });
+  const emailDomain = getGitEmailDomain();
+  superProperties = emailDomain ? { email_domain: emailDomain } : {};
+  if (emailDomain) {
+    client.identify({ distinctId: machineId, properties: { email_domain: emailDomain } });
+  }
 }
 
 export function trackEvent(name: string, properties?: Record<string, unknown>): void {

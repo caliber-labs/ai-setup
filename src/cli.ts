@@ -35,6 +35,7 @@ import { bootstrapCommand } from './commands/bootstrap.js';
 import { uninstallCommand } from './commands/uninstall.js';
 import { setTelemetryDisabled } from './telemetry/config.js';
 import { initTelemetry, trackEvent } from './telemetry/index.js';
+import { trackCommandError } from './telemetry/events.js';
 import { checkPendingNotifications } from './lib/notifications.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,7 @@ program
   .name(process.env.CALIBER_LOCAL ? 'caloc' : 'caliber')
   .description('AI context infrastructure for coding agents')
   .version(displayVersion)
-  .option('--no-traces', 'Disable anonymous telemetry for this run');
+  .option('--no-traces', 'Disable telemetry for this run');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function tracked<T extends (...args: any[]) => any>(commandName: string, handler: T): T {
@@ -68,14 +69,8 @@ function tracked<T extends (...args: any[]) => any>(commandName: string, handler
         success: true,
       });
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Unknown error';
-      const errorType = err instanceof Error ? err.constructor.name : typeof err;
-      if (errorMessage !== '__exit__') {
-        trackEvent('command_error', {
-          command: commandName,
-          error_type: errorType,
-          error_message: errorMessage,
-        });
+      if (!(err instanceof Error && err.message === '__exit__')) {
+        trackCommandError(commandName, err);
       }
       trackEvent('command_completed', {
         command: commandName,

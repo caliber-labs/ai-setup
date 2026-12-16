@@ -1,3 +1,6 @@
+import fs from 'fs';
+import { execSync } from 'child_process';
+
 /**
  * Sentinel for detecting whether the current process was spawned by Caliber itself.
  *
@@ -52,6 +55,40 @@ export function withCaliberSubprocessEnv<T extends NodeJS.ProcessEnv>(env: T): T
   };
 }
 
+/** Set by the pre-commit block Caliber installs (hook block v4+). */
+export const CALIBER_GIT_HOOK_ENV = 'CALIBER_GIT_HOOK';
+
+/**
+ * True when this invocation is Caliber's own pre-commit hook.
+ *
+ * Hooks installed before v4 do not set CALIBER_GIT_HOOK, and Caliber only
+ * rewrites a hook on `init` / `hooks --install`. For those, fall back to
+ * GIT_INDEX_FILE, which git exports to every commit hook. The fallback is
+ * limited to repos whose installed hook predates the marker: GIT_INDEX_FILE
+ * also reaches a `claude -p` that another tool starts from a git hook (e.g.
+ * a commit-message generator), and that session's SessionEnd hooks must
+ * keep skipping.
+ */
+export function isGitHookInvocation(): boolean {
+  if (process.env[CALIBER_GIT_HOOK_ENV] === '1') return true;
+  if (!process.env.GIT_INDEX_FILE) return false;
+  return installedPreCommitHookLacksMarker();
+}
+
+function installedPreCommitHookLacksMarker(): boolean {
+  try {
+    const hookPath = execSync('git rev-parse --git-path hooks/pre-commit', {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    }).trim();
+    const content = fs.readFileSync(hookPath, 'utf-8');
+    return /caliber:pre-commit:/.test(content) && !content.includes(`${CALIBER_GIT_HOOK_ENV}=1`);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when this caliber invocation is firing as a SessionEnd / hook
  * cascade from inside an unrelated (user-initiated) Claude Code session.
@@ -83,5 +120,8 @@ export function isHookCascadeFromUserClaudeSession(): boolean {
   const inClaudeSession = process.env.CLAUDECODE === '1';
   const isCaliberSpawned = process.env[CALIBER_SUBPROCESS_ENV] === '1';
   const isInteractiveTty = process.stdin.isTTY === true;
-  return inClaudeSession && !isCaliberSpawned && !isInteractiveTty;
+  if (!inClaudeSession || isCaliberSpawned || isInteractiveTty) return false;
+  // A git commit typed in a Claude Code session meets all three signals,
+  // but a git hook fires once per commit and cannot recurse.
+  return !isGitHookInvocation();
 }

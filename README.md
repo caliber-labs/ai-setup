@@ -23,7 +23,7 @@ npx @rely-ai/caliber bootstrap
 
 Then, in Claude Code or the Cursor CLI, run `/setup-caliber`. Your agent writes `CLAUDE.md`, Cursor rules, `AGENTS.md` and Copilot instructions, shows you the diff, and installs the hooks that keep them current. No agent handy? `caliber init` does the same as a wizard.
 
-Node 20+. Runs on your Claude Code or Cursor seat, or your own Anthropic, OpenAI, MiniMax or Vertex key. Bootstrap, scoring and sync run fully local.
+Node 20+. Runs on your Claude Code, Cursor or OpenCode seat, or your own key for Anthropic, Vertex AI, OpenAI, MiniMax, Atlas Cloud or any OpenAI-compatible endpoint (Ollama, vLLM, LiteLLM). Bootstrap, scoring and sync run fully local.
 
 ## Fresh
 
@@ -54,7 +54,7 @@ caliber sync --status
 ```bash
 export CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1
 export AI_GATEWAY_API_KEY=...        # or TYPESAFE_API_KEY
-claude plugin marketplace add caliber-ai-org/ai-setup
+claude plugin marketplace add caliber-labs/ai-setup
 claude plugin install caliber-jev-compaction@caliber
 ```
 
@@ -74,21 +74,32 @@ Bring your own Vercel AI Gateway or TypeSafe key. If Jev is unavailable, Claude 
 | `caliber bootstrap` / `init` | Set up (agent skill or CLI wizard) |
 | `caliber score` | Audit config quality, no LLM |
 | `caliber refresh` | Update configs from recent changes |
+| `caliber regenerate` | Re-analyze the project and regenerate configs from scratch |
 | `caliber sync` | Mirror skills, rules, plugins and MCP across agents |
 | `caliber compact` | Jev compaction report (`--write` for generic transcripts) |
 | `caliber plugin install` | Install the Jev plugin into this project |
 | `caliber learn` | Learn patterns from your sessions into `CALIBER_LEARNINGS.md` |
 | `caliber hooks` | Manage refresh and sync hooks |
+| `caliber skills` | Find and install community skills for this project |
+| `caliber status` | Show what Caliber manages in this project |
 | `caliber config` | Choose provider, key and model |
 | `caliber undo` / `uninstall` | Revert changes / remove everything Caliber added |
 
-Every write is shown as a diff first and backed up to `.caliber/backups/`. Anonymous usage analytics (command names, never code) can be turned off with `CALIBER_TELEMETRY_DISABLED=1`.
+Every write is shown as a diff first and backed up to `.caliber/backups/`.
+
+## Telemetry
+
+Caliber sends usage analytics to PostHog: which commands ran, the provider and model, durations, scores and file counts, and a random ID for this machine. If your git email is a work address, it also sends the domain (`acme.com`), never the address itself. Personal providers such as Gmail or GitHub's noreply address send no domain. When a command fails, it sends the error type and a short label with paths, URLs and secrets removed. Code, file contents and prompts are never sent. Turn it off with `CALIBER_TELEMETRY_DISABLED=1` or `--no-traces`.
 
 ## Contributing
 
 ```bash
-git clone https://github.com/caliber-ai-org/ai-setup.git && cd ai-setup
+git clone https://github.com/caliber-labs/ai-setup.git && cd ai-setup
 npm install && npm run test
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md). MIT licensed.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for conventions and release channels. Bugs and ideas go to [GitHub issues](https://github.com/caliber-labs/ai-setup/issues).
+
+## License
+
+[MIT](./LICENSE)
