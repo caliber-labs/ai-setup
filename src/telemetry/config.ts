@@ -40,63 +40,57 @@ export function getMachineId(): string {
   return machineId;
 }
 
-const EMAIL_HASH_KEY = 'caliber-telemetry-v1';
-
 const PERSONAL_DOMAINS = new Set([
-  'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com',
-  'yahoo.com', 'yahoo.co.uk', 'icloud.com', 'me.com', 'mac.com',
-  'aol.com', 'protonmail.com', 'proton.me', 'pm.me',
-  'mail.com', 'zoho.com', 'yandex.com', 'gmx.com', 'gmx.net',
-  'fastmail.com', 'tutanota.com', 'tuta.io',
+  'gmail.com',
+  'googlemail.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'yahoo.com',
+  'yahoo.co.uk',
+  'icloud.com',
+  'me.com',
+  'mac.com',
+  'aol.com',
+  'protonmail.com',
+  'proton.me',
+  'pm.me',
+  'mail.com',
+  'zoho.com',
+  'yandex.com',
+  'gmx.com',
+  'gmx.net',
+  'fastmail.com',
+  'tutanota.com',
+  'tuta.io',
+  // GitHub's private commit address: personal, and says nothing about the company.
+  'users.noreply.github.com',
 ]);
 
 function getGitEmail(): string | undefined {
   try {
-    const email = execSync('git config user.email',{ encoding: 'utf-8', windowsHide: true }).trim();
+    const email = execSync('git config user.email', {
+      encoding: 'utf-8',
+      windowsHide: true,
+    }).trim();
     return email || undefined;
   } catch {
     return undefined;
   }
 }
 
-export function getGitEmailHash(): string | undefined {
-  const email = getGitEmail();
-  if (!email) return undefined;
-  return crypto.createHmac('sha256', EMAIL_HASH_KEY).update(email).digest('hex');
-}
-
+/**
+ * The company half of the git email, the only identity telemetry sends:
+ * it says which organisations use Caliber without saying who. Personal
+ * mail providers say nothing about the company, so they are dropped.
+ */
 export function getGitEmailDomain(): string | undefined {
   const email = getGitEmail();
   if (!email || !email.includes('@')) return undefined;
-  const domain = email.split('@')[1].toLowerCase();
+  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+  if (!domain) return undefined;
   if (PERSONAL_DOMAINS.has(domain)) return undefined;
   return domain;
-}
-
-export function getGitEmailInfo(): { hash?: string; domain?: string } {
-  const email = getGitEmail();
-  if (!email) return {};
-  const hash = crypto.createHmac('sha256', EMAIL_HASH_KEY).update(email).digest('hex');
-  let domain: string | undefined;
-  if (email.includes('@')) {
-    const d = email.split('@')[1].toLowerCase();
-    if (!PERSONAL_DOMAINS.has(d)) domain = d;
-  }
-  return { hash, domain };
-}
-
-export function getRepoHash(): string | undefined {
-  try {
-    const remote = execSync('git remote get-url origin || git rev-parse --show-toplevel', {
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    }).trim();
-    if (!remote) return undefined;
-    return crypto.createHmac('sha256', EMAIL_HASH_KEY).update(remote).digest('hex').slice(0, 16);
-  } catch {
-    return undefined;
-  }
 }
 
 export function isTelemetryDisabled(): boolean {

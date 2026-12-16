@@ -155,6 +155,24 @@ describe('handleModelNotAvailable', () => {
     expect(choices.find((c: { value: string }) => c.value === 'claude-sonnet-4-6')).toBeUndefined();
   });
 
+  it('offers only current MiniMax models when listing fails without changing a cancelled saved choice', async () => {
+    const config = makeConfig({ provider: 'minimax', model: 'MiniMax-M2.7' });
+    const provider = makeProvider(vi.fn().mockRejectedValue(new Error('Unavailable')));
+    mockSelect.mockRejectedValueOnce(new Error('Cancelled'));
+
+    expect(await handleModelNotAvailable(config.model, provider, config)).toBeNull();
+    expect(mockSelect).toHaveBeenCalledWith({
+      message: 'Pick an available model',
+      choices: [
+        { name: 'MiniMax-M3.1-Flash', value: 'MiniMax-M3.1-Flash' },
+        { name: 'MiniMax-M4', value: 'MiniMax-M4' },
+        { name: 'MiniMax-M3', value: 'MiniMax-M3' },
+      ],
+    });
+    expect(config.model).toBe('MiniMax-M2.7');
+    expect(mockWriteConfigFile).not.toHaveBeenCalled();
+  });
+
   it('falls back to known models when listModels is not available', async () => {
     const provider = makeProvider(); // no listModels
     const config = makeConfig({ provider: 'vertex' });
@@ -163,6 +181,36 @@ describe('handleModelNotAvailable', () => {
     const result = await handleModelNotAvailable('claude-opus-4-6@20250605', provider, config);
 
     expect(result).toBe('claude-sonnet-4-6@20250514');
+  });
+
+  it('keeps non-OpenAI model ids for an OpenAI-compatible custom baseUrl', async () => {
+    const listModels = vi.fn().mockResolvedValue(['glm-5.1', 'qwen3-coder', 'gpt-oss:120b']);
+    const provider = makeProvider(listModels);
+    const config = makeConfig({
+      provider: 'openai',
+      model: 'glm-5.3-flash',
+      baseUrl: 'https://ollama.com/v1',
+    });
+    mockSelect.mockResolvedValue('glm-5.1');
+
+    await handleModelNotAvailable('glm-5.3-flash', provider, config);
+
+    const values = mockSelect.mock.calls[0][0].choices.map((c: { value: string }) => c.value);
+    expect(values).toEqual(['glm-5.1', 'qwen3-coder', 'gpt-oss:120b']);
+  });
+
+  it('never offers OpenAI models for a custom baseUrl when listing is empty', async () => {
+    const provider = makeProvider(vi.fn().mockRejectedValue(new Error('no /models')));
+    const config = makeConfig({
+      provider: 'openai',
+      model: 'glm-5.3-flash',
+      baseUrl: 'https://ollama.com/v1',
+    });
+
+    const result = await handleModelNotAvailable('glm-5.3-flash', provider, config);
+
+    expect(result).toBeNull();
+    expect(mockSelect).not.toHaveBeenCalled();
   });
 
   it('falls back to known models when listModels throws', async () => {

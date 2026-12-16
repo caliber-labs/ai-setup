@@ -13,6 +13,7 @@ import {
   resolveHookCommand,
 } from './hook-launcher.js';
 import { bashPath } from '../utils/windows.js';
+import { CALIBER_GIT_HOOK_ENV } from './subprocess-sentinel.js';
 
 const SETTINGS_PATH = path.join('.claude', 'settings.json');
 const REFRESH_TAIL = 'refresh --quiet';
@@ -132,6 +133,13 @@ interface ScriptHookConfig {
   description: string;
   /** Claude Code tool-name matcher. Empty (the default) matches every tool. */
   matcher?: string;
+  /**
+   * Keep the on-disk script in step with the current content on every
+   * `caliber refresh`. Only for scripts whose content is identical on every
+   * machine: these files are committed, and a script that embeds a resolved
+   * caliber path would be rewritten back and forth between teammates.
+   */
+  keepScriptCurrent?: boolean;
 }
 
 // The hook command Claude Code writes into settings.json must be
@@ -175,7 +183,7 @@ function isLegacyBareCommand(command: string, scriptPath: string): boolean {
 }
 
 function createScriptHook(config: ScriptHookConfig) {
-  const { eventName, scriptPath, description, matcher = '' } = config;
+  const { eventName, scriptPath, description, matcher = '', keepScriptCurrent = false } = config;
   const getContent = () =>
     typeof config.scriptContent === 'function' ? config.scriptContent() : config.scriptContent;
 
@@ -246,10 +254,8 @@ function createScriptHook(config: ScriptHookConfig) {
   // all). Called by `migrateAllScriptHooks` from `caliber refresh`
   // so existing projects pick up the fix without a re-init. Unlike
   // `install`, this only touches entries Caliber owns (matched by
-  // `description`) and never re-writes the on-disk script file —
-  // the shell-script content migration is handled separately by
-  // re-installing the upstream PR #217 freshness check via the
-  // normal install/upgrade path.
+  // `description`) and never re-writes the on-disk script file;
+  // `updateScript` does that for hooks whose content is machine-independent.
   function migrate(): { migrated: boolean } {
     const settings = readSettings();
     const matchers = settings.hooks?.[eventName] as HookMatcher[] | undefined;
@@ -272,7 +278,24 @@ function createScriptHook(config: ScriptHookConfig) {
     return { migrated: true };
   }
 
-  return { isInstalled, install, remove, migrate };
+  // Install only writes the script when it registers the hook, so a fix to
+  // the script never reached projects that already had it (#242, #261).
+  // Touches the file only when the hook is registered and the script exists:
+  // a script the user deleted stays deleted.
+  function updateScript(): { updated: boolean } {
+    if (!keepScriptCurrent || !isInstalled() || !fs.existsSync(scriptPath)) {
+      return { updated: false };
+    }
+    const content = getContent();
+    if (fs.readFileSync(scriptPath, 'utf-8') === content) return { updated: false };
+    // Write then rename, so a hook already running keeps reading the old file.
+    const tmpPath = `${scriptPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, content, { mode: 0o755 });
+    fs.renameSync(tmpPath, scriptPath);
+    return { updated: true };
+  }
+
+  return { isInstalled, install, remove, migrate, updateScript };
 }
 
 // ── Stop hook (onboarding nudge) ────────────────────────────────────
@@ -316,7 +339,7 @@ fi
 if ! git -C "$PROJECT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
   exit 0
 fi
-if grep -q "caliber" "$PROJECT_DIR/.git/hooks/pre-commit" 2>/dev/null; then
+if (cd "$PROJECT_DIR" && grep -q caliber "$(git rev-parse --git-path hooks/pre-commit)") 2>/dev/null; then
   exit 0
 fi
 
@@ -337,6 +360,7 @@ const stopHook = createScriptHook({
   scriptPath: path.posix.join('.claude', 'hooks', 'caliber-check-sync.sh'),
   scriptContent: STOP_HOOK_SCRIPT_CONTENT,
   description: 'Caliber: offer setup if not configured',
+  keepScriptCurrent: true,
 });
 
 export const installStopHook = stopHook.install;
@@ -514,6 +538,11 @@ export function migrateAllScriptHooks(): { migratedHookCount: number } {
   if (stopHook.migrate().migrated) migratedHookCount++;
   if (sessionStartHook.migrate().migrated) migratedHookCount++;
   if (notificationHook.migrate().migrated) migratedHookCount++;
+  try {
+    stopHook.updateScript();
+  } catch {
+    // Best effort: a read-only checkout must not fail refresh.
+  }
   return { migratedHookCount };
 }
 
@@ -530,7 +559,9 @@ export function migrateAllScriptHooks(): { migratedHookCount: number } {
 //
 // v3: staging of refreshed docs is now skippable via
 // `git config caliber.autostage false` (#225).
-const HOOK_BLOCK_VERSION = 'v3';
+// v4: refresh runs with CALIBER_GIT_HOOK=1, so it is not mistaken for a
+// Claude Code hook cascade when the commit comes from an agent session.
+const HOOK_BLOCK_VERSION = 'v4';
 const PRECOMMIT_START = `# caliber:pre-commit:${HOOK_BLOCK_VERSION}:start`;
 const PRECOMMIT_END = `# caliber:pre-commit:${HOOK_BLOCK_VERSION}:end`;
 const PRECOMMIT_ANY_VERSION_START_RE = /^#\s*caliber:pre-commit:(?:[a-zA-Z0-9_.-]+:)?start\s*$/m;
@@ -552,6 +583,8 @@ const PRECOMMIT_ANY_VERSION_BLOCK_RE =
 function tryWindowsDirectNodeInvocation(cmd: string): string | null {
   return resolveWindowsNodeBinInvocation(cmd);
 }
+
+const GIT_HOOK_MARKER = `${CALIBER_GIT_HOOK_ENV}=1`;
 
 function getPrecommitBlock(): string {
   const cmd = resolveHookBinary();
@@ -608,7 +641,7 @@ function getPrecommitBlock(): string {
 if ${guard}; then
   mkdir -p .caliber
   echo "\\033[2mcaliber: refreshing docs...\\033[0m"
-  ${invoke} refresh --quiet 2>.caliber/refresh-hook.log || echo "\\033[33mcaliber: refresh skipped — see .caliber/refresh-hook.log\\033[0m" >&2
+  ${GIT_HOOK_MARKER} ${invoke} refresh --quiet 2>.caliber/refresh-hook.log || echo "\\033[33mcaliber: refresh skipped — see .caliber/refresh-hook.log\\033[0m" >&2
   ${invoke} learn finalize 2>>.caliber/refresh-hook.log || true
   # Opt out of auto-staging refreshed docs into the in-flight commit with:
   #   git config caliber.autostage false
@@ -624,12 +657,12 @@ ${PRECOMMIT_END}`;
 
 function getGitHooksDir(): string | null {
   try {
-    const gitDir = execSync('git rev-parse --git-dir', {
+    // --git-path honours core.hooksPath and linked worktrees; --git-dir + "hooks" does not.
+    return execSync('git rev-parse --git-path hooks', {
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     }).trim();
-    return path.join(gitDir, 'hooks');
   } catch {
     return null;
   }

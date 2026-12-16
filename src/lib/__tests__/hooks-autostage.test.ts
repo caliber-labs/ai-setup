@@ -34,6 +34,10 @@ describe.skipIf(process.platform === 'win32')('pre-commit autostage execution (#
     git(tmpDir, 'config', 'user.email', 'test@example.com');
     git(tmpDir, 'config', 'user.name', 'Test');
     git(tmpDir, 'config', 'commit.gpgsign', 'false');
+    // git commit starts a detached `git maintenance run --auto`, which can still
+    // be writing a lock under .git/objects when afterEach deletes tmpDir
+    // (ENOTEMPTY, about 1 run in 10).
+    git(tmpDir, 'config', 'maintenance.auto', 'false');
 
     // A fake caliber that mutates a managed doc on `refresh` and no-ops on
     // `learn finalize` — mimics what a real refresh does to CLAUDE.md.
