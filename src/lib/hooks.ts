@@ -16,6 +16,7 @@ import {
 } from './hook-launcher.js';
 import { bashPath } from '../utils/windows.js';
 import { CALIBER_GIT_HOOK_ENV } from './subprocess-sentinel.js';
+import { migrateCursorPromptHookEvent } from './learning-hooks.js';
 
 const SETTINGS_PATH = path.join('.claude', 'settings.json');
 const REFRESH_TAIL = 'refresh --quiet';
@@ -540,6 +541,11 @@ export function migrateAllScriptHooks(): { migratedHookCount: number } {
     stopHook.updateScript();
   } catch {
     // Best effort: a read-only checkout must not fail refresh.
+  }
+  try {
+    if (migrateCursorPromptHookEvent()) migratedHookCount++;
+  } catch {
+    // Same: a broken or read-only .cursor/hooks.json must not fail refresh.
   }
   return { migratedHookCount };
 }
