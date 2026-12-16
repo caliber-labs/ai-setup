@@ -1,0 +1,24 @@
+src/lib/hooks.ts
+  s_acc50852eb6006::t_fe8822a57737f5 19,545-548
+  s_acc50852eb6006::t_519a4afbdc9299 549
+src/lib/learning-hooks.ts
+  s_acc50852eb6006::t_fe8822a57737f5 151,179-209,238-239,263
+src/lib/__tests__/cursor-learning-hooks.test.ts
+  s_acc50852eb6006::t_fa10eea0e23098 1-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "ee0677506dbacf531385ca2e2269eda53524df51",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
