@@ -281,3 +281,44 @@ it('stream() rejects on timeout', async () => {
     delete process.env.CALIBER_OPENCODE_TIMEOUT_MS;
   }
 });
+
+it('stream() rejects on a model error event instead of ending empty', async () => {
+  let closeCb: (code: number) => void = () => {
+    throw new Error('OpenCode did not close');
+  };
+  spawn.mockReturnValue({
+    stdin: { end: vi.fn() },
+    stdout: {
+      on: vi.fn((ev: string, fn: (c: Buffer) => void) => {
+        if (ev === 'data')
+          setTimeout(
+            () =>
+              fn(
+                Buffer.from(
+                  '{"type":"step_start"}\n{"type":"error","error":{"data":{"message":"Model unavailable"}}}\n',
+                ),
+              ),
+            0,
+          );
+      }),
+    },
+    stderr: { on: vi.fn() },
+    on: vi.fn((ev: string, fn: (code: number) => void) => {
+      if (ev === 'close') closeCb = fn;
+    }),
+    kill: vi.fn(),
+  });
+
+  const provider = new OpenCodeProvider({ provider: 'opencode', model: 'default' });
+  const onEnd = vi.fn();
+  const streamPromise = provider.stream(
+    { system: 'S', prompt: 'P' },
+    { onText: vi.fn(), onEnd, onError: vi.fn() },
+  );
+
+  await new Promise((r) => setTimeout(r, 10));
+  closeCb(0);
+
+  await expect(streamPromise).rejects.toThrow('Model unavailable');
+  expect(onEnd).not.toHaveBeenCalled();
+});

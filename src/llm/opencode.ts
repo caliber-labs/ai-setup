@@ -10,18 +10,24 @@ import { parseSeatBasedError } from './seat-based-errors.js';
 import { trackUsage } from './usage.js';
 import { estimateTokens } from './utils.js';
 import { withCaliberSubprocessEnv } from '../lib/subprocess-sentinel.js';
-import { parseOpenCodeOutput } from './opencode-output.js';
+import { eventText, findOpenCodeError, parseOpenCodeOutput } from './opencode-output.js';
 
+// IMPORTANT: keep this a bare command name. If this ever becomes a resolved
+// absolute path, the spawnOpenCode call below needs `quoteForWindows()` per
+// arg (mirroring spawnClaude in claude-cli.ts) — paths with spaces would
+// otherwise be parsed as multiple words by cmd.exe under shell:true.
 const OPENCODE_BIN = 'opencode';
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const IS_WINDOWS = process.platform === 'win32';
 
 let cachedLoggedIn: boolean | null = null;
 
+/** Reset the cached login status — used in tests. */
 export function resetOpenCodeLoginCache(): void {
   cachedLoggedIn = null;
 }
 
+/** Whether the OpenCode CLI is on PATH (user has installed it and can run `opencode`). */
 export function isOpenCodeAvailable(): boolean {
   try {
     const cmd = IS_WINDOWS ? `where ${OPENCODE_BIN}` : `which ${OPENCODE_BIN}`;
@@ -32,6 +38,16 @@ export function isOpenCodeAvailable(): boolean {
   }
 }
 
+/**
+ * Reads the credential and environment-variable counts out of `opencode auth list`.
+ *
+ * The command always prints its section headers, so output length says nothing
+ * about whether anything is actually authenticated — a machine with nothing
+ * configured still emits "0 credentials". Only the counts are meaningful.
+ *
+ * Returns null when neither count can be found, which means the CLI changed its
+ * output format and the caller should not draw a conclusion from it.
+ */
 export function parseOpenCodeAuthList(output: string): boolean | null {
   const plain = output.replace(/\u001b\[[0-9;]*m/g, '');
   const credentials = plain.match(/(\d+)\s+credentials?\b/i);
@@ -40,6 +56,7 @@ export function parseOpenCodeAuthList(output: string): boolean | null {
   return Number(credentials?.[1] ?? 0) > 0 || Number(envVars?.[1] ?? 0) > 0;
 }
 
+/** Whether the user is logged in to OpenCode CLI. Uses `opencode auth list` for a zero-cost check. Result is cached for the process lifetime. */
 export function isOpenCodeLoggedIn(): boolean {
   if (cachedLoggedIn !== null) return cachedLoggedIn;
   try {
@@ -49,14 +66,22 @@ export function isOpenCodeLoggedIn(): boolean {
       windowsHide: true,
     });
     const parsed = parseOpenCodeAuthList(result.toString());
+    // Unrecognised output means a CLI format change. Assume logged in rather
+    // than locking out users who are authenticated (see #115) — a genuine auth
+    // failure still surfaces later with the provider's own error message.
     cachedLoggedIn = parsed ?? result.toString().trim().length > 0;
   } catch {
+    // Command failed or not found - treat as not logged in
     cachedLoggedIn = false;
   }
   return cachedLoggedIn;
 }
 
+/**
+ * Common spawn helper for OpenCode. Handles Windows vs Unix, env with OPENCODE_DISABLE_AUTOCOMPACT=TRUE.
+ */
 function spawnOpenCode(args: string[]): ChildProcessWithoutNullStreams {
+  // Same subprocess sentinel pattern as spawnClaude — see src/lib/subprocess-sentinel.ts.
   const env = withCaliberSubprocessEnv({ ...process.env, OPENCODE_DISABLE_AUTOCOMPACT: 'TRUE' });
   if (IS_WINDOWS) {
     return spawn([OPENCODE_BIN, ...args].join(' '), {
@@ -76,6 +101,10 @@ function spawnOpenCode(args: string[]): ChildProcessWithoutNullStreams {
   }
 }
 
+/**
+ * Run a non-streaming OpenCode command and return the stdout as string.
+ * Handles timeout and error parsing.
+ */
 function runCommand(args: string[], input: string, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawnOpenCode(args);
@@ -118,24 +147,17 @@ function runCommand(args: string[], input: string, timeoutMs: number): Promise<s
           : code != null
             ? `OpenCode exited with code ${code}`
             : 'OpenCode exited';
-        const detail = friendly || stderr || stdoutData.toString('utf-8').trim();
+        // Model errors arrive as an error event on stdout, often with no stderr.
+        const detail = friendly || stderr || findOpenCodeError(stdoutData.toString('utf-8'));
         reject(new Error(detail ? `${base}. ${detail}` : base));
       }
     });
   });
 }
 
-function emitText(line: string, callbacks: LLMStreamCallbacks): void {
-  try {
-    const event = JSON.parse(line);
-    if (event.type === 'text' && typeof event.part?.text === 'string') {
-      callbacks.onText(event.part.text);
-    }
-  } catch {
-    return;
-  }
-}
-
+/**
+ * Stream OpenCode response, parsing JSON lines for text events.
+ */
 function runCommandStream(
   args: string[],
   input: string,
@@ -147,6 +169,13 @@ function runCommandStream(
     const stderrChunks: Buffer[] = [];
     let settled = false;
     let lineBuffer = '';
+    let modelError: string | null = null;
+
+    const handleLine = (line: string) => {
+      const { text, error } = eventText(line);
+      if (error) modelError ??= error;
+      else if (text) callbacks.onText(text);
+    };
 
     child.stdin.end(input);
 
@@ -154,10 +183,9 @@ function runCommandStream(
       const text = chunk.toString('utf-8');
       lineBuffer += text;
       const lines = lineBuffer.split('\n');
+      // The last element may be incomplete; keep it in buffer.
       lineBuffer = lines.pop() || '';
-      for (const line of lines) {
-        emitText(line, callbacks);
-      }
+      for (const line of lines) handleLine(line);
     });
 
     child.stderr.on('data', (chunk: Buffer) => {
@@ -188,8 +216,12 @@ function runCommandStream(
       clearTimeout(timer);
       if (settled) return;
       settled = true;
-      if (code === 0) {
-        emitText(lineBuffer, callbacks);
+      handleLine(lineBuffer);
+      // If OpenCode exits 0 after an error event, the stream would otherwise
+      // end empty and look like a reply with nothing to change.
+      if (code === 0 && modelError) {
+        reject(new Error(modelError));
+      } else if (code === 0) {
         callbacks.onEnd({ stopReason: 'end_turn' });
         resolve();
       } else {
@@ -200,13 +232,16 @@ function runCommandStream(
           : code != null
             ? `OpenCode exited with code ${code}`
             : 'OpenCode exited';
-        const detail = friendly || stderr;
+        const detail = friendly || stderr || modelError;
         reject(new Error(detail ? `${base}. ${detail}` : base));
       }
     });
   });
 }
 
+/**
+ * OpenCode provider using the OpenCode CLI.
+ */
 export class OpenCodeProvider implements LLMProvider {
   private defaultModel: string;
   private timeoutMs: number;
