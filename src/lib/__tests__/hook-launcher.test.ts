@@ -37,6 +37,7 @@ import {
   syncScript,
   writeExecutable,
   writeSentinelBinary,
+  installWithBakedPath,
   type Sandbox,
 } from './hook-launcher-fixtures.js';
 
@@ -127,7 +128,7 @@ const HOOK_RUNS = [
   },
 ];
 
-const shellLauncherForm = () => HOOK_LAUNCHER_SHELL_PATH;
+const shellLauncherForm = (_sandbox?: Sandbox) => HOOK_LAUNCHER_SHELL_PATH;
 const USER_COMMAND_PATTERN = new RegExp(USER_COMMAND);
 
 const REPAIR_SURFACES = [
@@ -147,7 +148,7 @@ const REPAIR_SURFACES = [
   },
   {
     ...cursorLearning,
-    launcherForm: (sandbox: Sandbox) => sandbox.launcherFile,
+    launcherForm: shellLauncherForm,
     seedUserContent: addCursorUserHook,
     userContentFile: CURSOR_FILE,
     survivingUserContent: USER_COMMAND_PATTERN,
@@ -188,8 +189,7 @@ const UNWRITABLE_HOMES = [
 ];
 
 function plantDeadHook(surface: RepairSurface, sandbox: Sandbox, current: string): void {
-  sandbox.resolveCaliberTo(STABLE_CALIBER);
-  surface.install();
+  installWithBakedPath(surface.install, sandbox);
   const artifact = surface.artifact();
   fs.writeFileSync(artifact, read(artifact).replaceAll(STABLE_CALIBER, DEAD_CALIBER));
   surface.seedUserContent();
@@ -211,8 +211,7 @@ function plantMissingLauncherHook(
   sandbox: Sandbox,
   { form, current }: { form: string; current: string },
 ): void {
-  sandbox.resolveCaliberTo(STABLE_CALIBER);
-  surface.install();
+  installWithBakedPath(surface.install, sandbox);
   const artifact = surface.artifact();
   const encoded = artifact.endsWith('.json') ? JSON.stringify(form).slice(1, -1) : form;
   const planted = read(artifact).replaceAll(`"${STABLE_CALIBER}"`, encoded);
@@ -244,13 +243,13 @@ posixDescribe('hooks generated for a version-managed install', () => {
     expect(generated).not.toContain('.nvm');
   });
 
-  it('Cursor learning hooks invoke the launcher by absolute path', () => {
-    const sandbox = createSandbox(NVM_CALIBER);
+  it('Cursor learning hooks use the same $HOME launcher form as Claude Code', () => {
+    createSandbox(NVM_CALIBER);
 
     installCursorLearningHooks();
 
-    const invokers = cursorCommands().map((command) => dequoted(command).split(' ')[0]);
-    expect(new Set(invokers)).toEqual(new Set([sandbox.launcherFile]));
+    const invokers = cursorCommands().map((command) => command.split(' ')[0]);
+    expect(new Set(invokers)).toEqual(new Set(['"$HOME"/.caliber/bin/caliber']));
   });
 
   it('routes through the launcher when which resolves to the launcher itself', () => {
@@ -357,7 +356,7 @@ posixDescribe.each(INSTALLED_LAUNCHER_REFERENCES)(
       expect(dequoted(read(surface.artifact()))).toContain(surface.launcherForm(sandbox));
     });
 
-    it.each(REPAIR_SURFACES)('$name moves to a stable install without a launcher', (surface) => {
+    it.each(REPAIR_SURFACES)('$name recreates the launcher for a global install', (surface) => {
       const sandbox = createSandbox(STABLE_CALIBER);
       plantMissingLauncherHook(surface, sandbox, { form, current: STABLE_CALIBER });
 
@@ -365,9 +364,9 @@ posixDescribe.each(INSTALLED_LAUNCHER_REFERENCES)(
 
       const repaired = read(surface.artifact());
       expect(result.alreadyInstalled).toBe(false);
-      expect(repaired).toContain(STABLE_CALIBER);
-      expect(dequoted(repaired)).not.toContain(HOOK_LAUNCHER_SHELL_PATH);
-      expect(fs.existsSync(sandbox.launcherFile)).toBe(false);
+      expect(repaired).not.toContain(STABLE_CALIBER);
+      expect(dequoted(repaired)).toContain(HOOK_LAUNCHER_SHELL_PATH);
+      expect(fs.existsSync(sandbox.launcherFile)).toBe(true);
     });
 
     it.each(REPAIR_SURFACES)('$name reports alreadyInstalled once repaired', (surface) => {
@@ -422,29 +421,52 @@ posixDescribe('a which result under the macOS fnm directory', () => {
 
 const FOREIGN_LAUNCHER_DIR = '/Users/other-dev/.caliber/bin';
 
-function plantForeignCursorHooks(sandbox: Sandbox): void {
+// Before Cursor hooks used the $HOME form, they spelled the launcher out.
+function plantAbsoluteCursorHooks(launcherDir: string): void {
   installCursorLearningHooks();
-  const launcherDir = path.dirname(sandbox.launcherFile);
-  fs.writeFileSync(CURSOR_FILE, read(CURSOR_FILE).replaceAll(launcherDir, FOREIGN_LAUNCHER_DIR));
+  const config = JSON.parse(read(CURSOR_FILE)) as {
+    hooks: Record<string, Array<{ command: string }>>;
+  };
+  for (const entries of Object.values(config.hooks)) {
+    for (const entry of entries) {
+      entry.command = entry.command.replace('"$HOME"/.caliber/bin', `"${launcherDir}"`);
+    }
+  }
+  fs.writeFileSync(CURSOR_FILE, JSON.stringify(config, null, 2));
   addCursorUserHook();
 }
 
+function plantForeignCursorHooks(): void {
+  plantAbsoluteCursorHooks(FOREIGN_LAUNCHER_DIR);
+}
+
 posixDescribe('Cursor hooks holding a launcher path from elsewhere', () => {
-  it('repairs another machine launcher path to this home', () => {
-    const sandbox = createSandbox(NVM_CALIBER);
-    plantForeignCursorHooks(sandbox);
+  it('repairs another machine launcher path to the $HOME form', () => {
+    createSandbox(NVM_CALIBER);
+    plantForeignCursorHooks();
 
     const result = installCursorLearningHooks();
 
     const repaired = dequoted(read(CURSOR_FILE));
     expect(result.alreadyInstalled).toBe(false);
     expect(repaired).not.toContain(FOREIGN_LAUNCHER_DIR);
-    expect(repaired).toContain(sandbox.launcherFile);
+    expect(repaired).toContain(HOOK_LAUNCHER_SHELL_PATH);
+  });
+
+  it('rewrites this machine spelled-out launcher path to the $HOME form', () => {
+    const sandbox = createSandbox(NVM_CALIBER);
+    plantAbsoluteCursorHooks(path.dirname(sandbox.launcherFile));
+
+    installCursorLearningHooks();
+
+    expect(read(CURSOR_FILE)).not.toContain(sandbox.home);
+    const ours = cursorCommands().filter((c) => c !== USER_COMMAND);
+    expect(ours.every((c) => c.startsWith('"$HOME"/.caliber/bin/caliber '))).toBe(true);
   });
 
   it('keeps unrelated user hooks through that repair', () => {
-    const sandbox = createSandbox(NVM_CALIBER);
-    plantForeignCursorHooks(sandbox);
+    createSandbox(NVM_CALIBER);
+    plantForeignCursorHooks();
 
     installCursorLearningHooks();
 
@@ -452,8 +474,8 @@ posixDescribe('Cursor hooks holding a launcher path from elsewhere', () => {
   });
 
   it('reports alreadyInstalled once repaired', () => {
-    const sandbox = createSandbox(NVM_CALIBER);
-    plantForeignCursorHooks(sandbox);
+    createSandbox(NVM_CALIBER);
+    plantForeignCursorHooks();
     installCursorLearningHooks();
 
     const result = installCursorLearningHooks();
@@ -473,18 +495,34 @@ posixDescribe('Cursor hooks holding a launcher path from elsewhere', () => {
   });
 });
 
-posixDescribe('hooks generated for a stable install', () => {
+posixDescribe('hooks generated for a global install', () => {
   it.each([...SHELL_FORM_SURFACES, cursorLearning])(
-    '$name keeps the stable path and creates no launcher',
+    '$name invokes the launcher, so committed files match across machines',
     (surface) => {
       const sandbox = createSandbox(STABLE_CALIBER);
 
       surface.install();
 
       const generated = read(surface.artifact());
-      expect(generated).toContain(STABLE_CALIBER);
-      expect(dequoted(generated)).not.toContain(HOOK_LAUNCHER_SHELL_PATH);
-      expect(fs.existsSync(sandbox.launcherFile)).toBe(false);
+      expect(generated).not.toContain(STABLE_CALIBER);
+      expect(dequoted(generated)).toContain(HOOK_LAUNCHER_SHELL_PATH);
+      expect(read(sandbox.launcherFile)).toContain(`installed_path='${STABLE_CALIBER}'`);
+    },
+  );
+
+  it.each(HOOK_RUNS)(
+    '$name reaches the install path when PATH has no caliber',
+    ({ install, command, input }) => {
+      const sandbox = createSandbox(STABLE_CALIBER);
+      const installed = path.join(sandbox.root, "it's global", 'bin', 'caliber');
+      sandbox.resolveCaliberTo(installed);
+      install();
+      const invoked = path.join(sandbox.root, 'invoked');
+      writeSentinelBinary(installed, invoked);
+
+      runSh(sandbox, ['-c', command()], { pathEnv: SYSTEM_PATH, input });
+
+      expect(fs.existsSync(invoked)).toBe(true);
     },
   );
 
@@ -513,17 +551,20 @@ posixDescribe('repair of hooks with a dead caliber path', () => {
     expect(repaired).toContain(surface.launcherForm(sandbox));
   });
 
-  it.each(REPAIR_SURFACES)('$name replaces a dead path with a stable install', (surface) => {
-    const sandbox = createSandbox(STABLE_CALIBER);
-    plantDeadHook(surface, sandbox, STABLE_CALIBER);
+  it.each(REPAIR_SURFACES)(
+    '$name replaces a dead path with the launcher for a global install',
+    (surface) => {
+      const sandbox = createSandbox(STABLE_CALIBER);
+      plantDeadHook(surface, sandbox, STABLE_CALIBER);
 
-    surface.install();
+      surface.install();
 
-    const repaired = read(surface.artifact());
-    expect(repaired).not.toContain(DEAD_CALIBER);
-    expect(repaired).toContain(STABLE_CALIBER);
-    expect(fs.existsSync(sandbox.launcherFile)).toBe(false);
-  });
+      const repaired = dequoted(read(surface.artifact()));
+      expect(repaired).not.toContain(DEAD_CALIBER);
+      expect(repaired).toContain(surface.launcherForm(sandbox));
+      expect(fs.existsSync(sandbox.launcherFile)).toBe(true);
+    },
+  );
 
   it.each(REPAIR_SURFACES)('$name repair keeps unrelated user content', (surface) => {
     const sandbox = createSandbox(NVM_CALIBER);
@@ -556,6 +597,7 @@ posixDescribe('hasStaleCaliberPath', () => {
     ['a dead path assigned in a script', `bin=${DEAD_CALIBER}\n"$bin" refresh`],
     ['a dead fnm path', '/home/x/.fnm/node-versions/v20.1.0/installation/bin/caliber sync'],
     ['a dead path outside version managers', '/home/other-dev/bin/caliber refresh'],
+    ['the current global path, which the launcher replaces', `${STABLE_CALIBER} refresh --quiet`],
   ])('flags %s', (_label, text) => {
     createSandbox(STABLE_CALIBER);
 
@@ -574,7 +616,6 @@ posixDescribe('hasStaleCaliberPath', () => {
 
 posixDescribe('hasStaleCaliberPath on live and launcher paths', () => {
   it.each([
-    ['the current stable path', `${STABLE_CALIBER} refresh --quiet`],
     ['the braced launcher form', `${HOOK_LAUNCHER_SHELL_PATH.replace('$HOME', '${HOME}')} x`],
     ['the npm package name', 'npx --yes @rely-ai/caliber refresh'],
     ['an absolute npx invocation', '/usr/local/bin/npx --yes @rely-ai/caliber refresh'],
@@ -599,12 +640,12 @@ posixDescribe('hasStaleCaliberPath on live and launcher paths', () => {
   });
 });
 
-posixDescribe('hasStaleCaliberPath on the Cursor launcher form', () => {
-  it('accepts the Cursor launcher form when the launcher exists in this home', () => {
+posixDescribe('hasStaleCaliberPath on the old absolute Cursor launcher form', () => {
+  it('flags it even when the launcher exists in this home, for the $HOME form', () => {
     const sandbox = createLauncherSandbox();
     const launcherDir = path.dirname(sandbox.launcherFile);
 
-    expect(hasStaleCaliberPath(`"${launcherDir}"/caliber learn observe`)).toBe(false);
+    expect(hasStaleCaliberPath(`"${launcherDir}"/caliber learn observe`)).toBe(true);
   });
 
   it('flags the Cursor launcher form when the launcher was deleted from this home', () => {
@@ -621,7 +662,7 @@ posixDescribe('hasStaleCaliberPath on the Cursor launcher form', () => {
     expect(hasStaleCaliberPath('"/Users/other-dev/.caliber/bin"/caliber learn observe')).toBe(true);
   });
 
-  it('accepts a live stable path other than the current resolution', () => {
+  it('accepts a live path other than the current resolution', () => {
     const sandbox = createSandbox(STABLE_CALIBER);
     const live = path.join(sandbox.root, 'tools', 'bin', 'caliber');
     writeSentinelBinary(live, path.join(sandbox.root, 'unused'));
