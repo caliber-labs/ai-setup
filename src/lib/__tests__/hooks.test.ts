@@ -14,6 +14,16 @@ function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-test-'));
 }
 
+async function withPosix<T>(fn: () => T | Promise<T>): Promise<T> {
+  const original = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+  try {
+    return await fn();
+  } finally {
+    Object.defineProperty(process, 'platform', { value: original, configurable: true });
+  }
+}
+
 describe('pre-commit hook generation', () => {
   let originalArgv: string[];
   let originalEnv: NodeJS.ProcessEnv;
@@ -133,16 +143,6 @@ describe('pre-commit hook generation', () => {
         // try/finally would restore the value before the awaited body
         // ever runs — same shape bug as withScope wrappers in test
         // helpers everywhere.
-        return await fn();
-      } finally {
-        Object.defineProperty(process, 'platform', { value: original, configurable: true });
-      }
-    }
-
-    async function withPosix<T>(fn: () => T | Promise<T>): Promise<T> {
-      const original = process.platform;
-      Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
-      try {
         return await fn();
       } finally {
         Object.defineProperty(process, 'platform', { value: original, configurable: true });
@@ -418,7 +418,8 @@ describe('pre-commit hook generation', () => {
       const origCwd = process.cwd();
       process.chdir(tmpDir);
       try {
-        installPreCommitHook();
+        // Windows hooks keep the absolute path, so pin the POSIX branch.
+        await withPosix(async () => installPreCommitHook());
         const hookContent = fs.readFileSync(path.join(hooksDir, 'pre-commit'), 'utf-8');
 
         // A global install goes through the launcher too, so the committed
