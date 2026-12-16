@@ -11,6 +11,16 @@ vi.mock('../resolve-caliber.js', async (importActual) => {
   const actual = await importActual<typeof import('../resolve-caliber.js')>();
   return { ...actual, resolveCaliber: () => FAKE_CALIBER };
 });
+// The launcher would look up caliber on PATH and find a real install, so this
+// test points the hook straight at the fake; launcher lookup has its own tests.
+vi.mock('../hook-launcher.js', async (importActual) => {
+  const actual = await importActual<typeof import('../hook-launcher.js')>();
+  return {
+    ...actual,
+    resolveHookBinary: () => FAKE_CALIBER,
+    resolveHookCommand: () => FAKE_CALIBER,
+  };
+});
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();

@@ -5,7 +5,7 @@ import path from 'path';
 import { execSync } from 'child_process';
 import { HOOK_LAUNCHER_SHELL_PATH, hasStaleCaliberPath } from '../hook-launcher.js';
 import { installPreCommitHook } from '../hooks.js';
-import { resetResolvedCaliber } from '../resolve-caliber.js';
+import { resetResolvedCaliber, resolveCaliber } from '../resolve-caliber.js';
 import {
   NVM_CALIBER,
   PRE_COMMIT_FILE,
@@ -28,6 +28,7 @@ import {
   writeTaggedCaliber,
   type Sandbox,
   type Surface,
+  installWithBakedPath,
 } from './hook-launcher-fixtures.js';
 
 vi.mock('child_process', async (importActual) => ({
@@ -84,8 +85,10 @@ const DEAD_UNQUOTED_REPAIRS = JSON_SURFACES.flatMap((surface) =>
   DEAD_UNQUOTED_PATHS.map(([label, dead]) => ({ ...surface, label, dead })),
 );
 
-function plantJsonHookPath(surface: Surface, baked: string): void {
-  surface.install();
+function plantJsonHookPath(surface: Surface, baked: string, sandbox: Sandbox): void {
+  const current = resolveCaliber();
+  installWithBakedPath(surface.install, sandbox);
+  sandbox.resolveCaliberTo(current);
   const artifact = surface.artifact();
   fs.writeFileSync(artifact, read(artifact).replaceAll(STABLE_CALIBER, baked));
 }
@@ -114,8 +117,7 @@ function failWhichCaliber(sandbox: Sandbox, { argv1, npmExecpath }: FailedWhichC
 }
 
 function plantDeadPreCommit(sandbox: Sandbox, dead: string): void {
-  sandbox.resolveCaliberTo(STABLE_CALIBER);
-  installPreCommitHook();
+  installWithBakedPath(installPreCommitHook, sandbox);
   fs.writeFileSync(PRE_COMMIT_FILE, read(PRE_COMMIT_FILE).replaceAll(STABLE_CALIBER, dead));
   sandbox.resolveCaliberTo(NVM_CALIBER);
 }
@@ -202,18 +204,17 @@ posixDescribe.each(NPX_CONTEXTS)('hooks resolved through npx with $context', (co
 });
 
 posixDescribe('hooks using a live launcher', () => {
-  it.each(CORE_SURFACES)('$name migrates to a stable install', (surface) => {
+  it.each(CORE_SURFACES)('$name keeps the launcher after a move to a global install', (surface) => {
     const sandbox = createSandbox(NVM_CALIBER);
     surface.install();
+    const before = read(surface.artifact());
     sandbox.resolveCaliberTo(STABLE_CALIBER);
 
     const result = surface.install();
 
-    const migrated = dequoted(read(surface.artifact()));
-    expect(result.alreadyInstalled).toBe(false);
-    expect(migrated).toContain(STABLE_CALIBER);
-    expect(migrated).not.toContain(HOOK_LAUNCHER_SHELL_PATH);
-    expect(migrated).not.toContain(sandbox.launcherFile);
+    expect(result.alreadyInstalled).toBe(true);
+    expect(read(surface.artifact())).toBe(before);
+    expect(read(sandbox.launcherFile)).toContain(`installed_path='${STABLE_CALIBER}'`);
   });
 
   it.each(CORE_SURFACES)('$name reports alreadyInstalled after migrating', (surface) => {
@@ -267,11 +268,11 @@ posixDescribe('fully quoted caliber paths', () => {
   });
 
   it.each([STABLE_CALIBER, '/opt/my tools/bin/caliber'])(
-    'accepts the current stable path %s',
+    'flags the current global path %s, which the launcher replaces',
     (current) => {
       createSandbox(current);
 
-      expect(hasStaleCaliberPath(`"${current}" refresh --quiet`)).toBe(false);
+      expect(hasStaleCaliberPath(`"${current}" refresh --quiet`)).toBe(true);
     },
   );
 
@@ -286,20 +287,20 @@ posixDescribe('fully quoted caliber paths', () => {
 
 posixDescribe('unquoted caliber paths with a space in hook commands', () => {
   it.each(DEAD_UNQUOTED_REPAIRS)('$name repairs $label', (surface) => {
-    createSandbox(STABLE_CALIBER);
-    plantJsonHookPath(surface, surface.dead);
+    const sandbox = createSandbox(STABLE_CALIBER);
+    plantJsonHookPath(surface, surface.dead, sandbox);
 
     const result = surface.install();
 
     const repaired = read(surface.artifact());
     expect(result.alreadyInstalled).toBe(false);
     expect(repaired).not.toContain(surface.dead);
-    expect(repaired).toContain(STABLE_CALIBER);
+    expect(dequoted(repaired)).toContain(HOOK_LAUNCHER_SHELL_PATH);
   });
 
   it.each(DEAD_UNQUOTED_REPAIRS)('$name reports alreadyInstalled after $label', (surface) => {
-    createSandbox(STABLE_CALIBER);
-    plantJsonHookPath(surface, surface.dead);
+    const sandbox = createSandbox(STABLE_CALIBER);
+    plantJsonHookPath(surface, surface.dead, sandbox);
     surface.install();
 
     expect(surface.install().alreadyInstalled).toBe(true);
@@ -319,12 +320,11 @@ posixDescribe('unquoted caliber paths with a space in hook commands', () => {
 
 posixDescribe('unquoted hook commands that stay untouched', () => {
   it.each([
-    ['a wrapper around the current stable path', `/usr/bin/time ${STABLE_CALIBER}`],
     ['a non-current absolute npx', '/usr/local/bin/npx --yes @rely-ai/caliber'],
     ['a non-current absolute npx without --yes', '/usr/local/bin/npx @rely-ai/caliber'],
   ])('Claude learning hooks keep %s', (_label, invocation) => {
-    createSandbox(STABLE_CALIBER);
-    plantJsonHookPath(claudeLearning, invocation);
+    const sandbox = createSandbox(STABLE_CALIBER);
+    plantJsonHookPath(claudeLearning, invocation, sandbox);
     const before = read(claudeLearning.artifact());
 
     const result = claudeLearning.install();
@@ -337,7 +337,7 @@ posixDescribe('unquoted hook commands that stay untouched', () => {
     const sandbox = createSandbox(STABLE_CALIBER);
     const live = path.join(sandbox.root, 'my tools', 'bin', 'caliber');
     writeExecutable(live, '#!/bin/sh\n');
-    plantJsonHookPath(surface, live);
+    plantJsonHookPath(surface, live, sandbox);
     const before = read(surface.artifact());
 
     const result = surface.install();

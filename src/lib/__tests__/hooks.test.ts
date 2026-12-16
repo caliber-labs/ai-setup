@@ -14,6 +14,16 @@ function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-test-'));
 }
 
+async function withPosix<T>(fn: () => T | Promise<T>): Promise<T> {
+  const original = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+  try {
+    return await fn();
+  } finally {
+    Object.defineProperty(process, 'platform', { value: original, configurable: true });
+  }
+}
+
 describe('pre-commit hook generation', () => {
   let originalArgv: string[];
   let originalEnv: NodeJS.ProcessEnv;
@@ -133,16 +143,6 @@ describe('pre-commit hook generation', () => {
         // try/finally would restore the value before the awaited body
         // ever runs — same shape bug as withScope wrappers in test
         // helpers everywhere.
-        return await fn();
-      } finally {
-        Object.defineProperty(process, 'platform', { value: original, configurable: true });
-      }
-    }
-
-    async function withPosix<T>(fn: () => T | Promise<T>): Promise<T> {
-      const original = process.platform;
-      Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
-      try {
         return await fn();
       } finally {
         Object.defineProperty(process, 'platform', { value: original, configurable: true });
@@ -321,7 +321,7 @@ describe('pre-commit hook generation', () => {
       }
     });
 
-    it('does not transform on POSIX even when path looks like .cmd', async () => {
+    it('uses the launcher on POSIX even when the path looks like .cmd', async () => {
       // Belt-and-braces: a POSIX user with a file literally named foo.cmd
       // on PATH should not trigger the Windows-only transformation.
       const { resetResolvedCaliber } = await import('../resolve-caliber.js');
@@ -364,8 +364,8 @@ describe('pre-commit hook generation', () => {
         });
         const hookContent = fs.readFileSync(path.join(hooksDir, 'pre-commit'), 'utf-8');
 
-        // Plain absolute-path invocation, no node redirection.
-        expect(hookContent).toContain('"/usr/local/bin/caliber.cmd"');
+        // The launcher, no node redirection.
+        expect(hookContent).toContain('"$HOME/.caliber/bin/caliber"');
         expect(hookContent).not.toContain('node_modules/@rely-ai/caliber');
       } finally {
         process.chdir(origCwd);
@@ -392,7 +392,7 @@ describe('pre-commit hook generation', () => {
       });
     });
 
-    it('uses quoted binary path with -x check', async () => {
+    it('uses the launcher with an -x check', async () => {
       const { resetResolvedCaliber } = await import('../resolve-caliber.js');
       resetResolvedCaliber();
       const { installPreCommitHook } = await import('../hooks.js');
@@ -418,11 +418,15 @@ describe('pre-commit hook generation', () => {
       const origCwd = process.cwd();
       process.chdir(tmpDir);
       try {
-        installPreCommitHook();
+        // Windows hooks keep the absolute path, so pin the POSIX branch.
+        await withPosix(async () => installPreCommitHook());
         const hookContent = fs.readFileSync(path.join(hooksDir, 'pre-commit'), 'utf-8');
 
-        expect(hookContent).toContain('[ -x "/usr/local/bin/caliber" ]');
-        expect(hookContent).toContain('"/usr/local/bin/caliber" refresh');
+        // A global install goes through the launcher too, so the committed
+        // block reads the same on every machine.
+        expect(hookContent).toContain('[ -x "$HOME/.caliber/bin/caliber" ]');
+        expect(hookContent).toContain('"$HOME/.caliber/bin/caliber" refresh');
+        expect(hookContent).not.toContain('/usr/local/bin/caliber');
       } finally {
         process.chdir(origCwd);
         fs.rmSync(tmpDir, { recursive: true, force: true });

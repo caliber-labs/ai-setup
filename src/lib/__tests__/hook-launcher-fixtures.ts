@@ -157,3 +157,13 @@ export function runSh(
 export function runLauncher(sandbox: Sandbox, pathEnv: string, args: string[] = []) {
   return runSh(sandbox, [sandbox.launcherFile, ...args], { pathEnv });
 }
+
+// Global installs use the launcher, so hooks with a baked path (as older
+// versions wrote them) are produced by blocking the launcher for one install.
+export function installWithBakedPath(install: () => unknown, sandbox: Sandbox): void {
+  sandbox.resolveCaliberTo(STABLE_CALIBER);
+  fs.rmSync(sandbox.launcherFile, { recursive: true, force: true });
+  fs.mkdirSync(sandbox.launcherFile, { recursive: true });
+  install();
+  fs.rmSync(sandbox.launcherFile, { recursive: true, force: true });
+}
