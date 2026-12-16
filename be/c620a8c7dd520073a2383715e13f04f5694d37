@@ -1,0 +1,27 @@
+src/commands/__tests__/refresh.test.ts
+  s_acc50852eb6006::t_0b28ee7321bdd3 105,136,141-142,144
+src/lib/__tests__/hooks.test.ts
+  s_acc50852eb6006::t_48100e463482c5 899-901,961,983,1064,1078
+src/lib/__tests__/subprocess-sentinel.test.ts
+  s_acc50852eb6006::t_72cfeb4f4e0828 2-5,7,111-113,159,161,163,165,171-177,179-190,197-206,210-229
+src/lib/hooks.ts
+  s_acc50852eb6006::t_8d00d5cdd445bb 11,507-509,532-533,589
+src/lib/subprocess-sentinel.ts
+  s_acc50852eb6006::t_af7278d2dddadd 1-3,58-59,62,64-70,73-89,123-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "bec620a8c7dd520073a2383715e13f04f5694d37",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
