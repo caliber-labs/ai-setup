@@ -67,6 +67,18 @@ jobs:
             echo "$COMMITS"
             echo ""
 
+            # Test, CI, style and chore commits change nothing users install,
+            # so they wait for the next real change. chore(deps) can change
+            # runtime dependencies, so it still releases.
+            SUBJECTS=$(git log "${LAST_TAG}..HEAD" --no-merges --format="%s")
+            SHIPPABLE=$(echo "$SUBJECTS" | grep -vE '^(test|ci|style|chore)(\([^)]*\))?:' || true)
+            DEPS=$(echo "$SUBJECTS" | grep -E '^chore\(deps\):' || true)
+            if [ -z "$SHIPPABLE$DEPS" ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Nothing to release: only test, CI, style or chore commits since ${LAST_TAG}"
+              exit 0
+            fi
+
             BUMP="patch"
             if echo "$COMMITS" | grep -qE "^.+!:|BREAKING CHANGE"; then
               BUMP="major"
@@ -181,10 +193,12 @@ jobs:
           git config user.email "github-actions@github.com"
           git add package.json package-lock.json CHANGELOG.md
           git diff --cached --quiet && echo "No version changes to commit" || git commit -m "chore: release v${VERSION} [skip ci]"
-          # Rebase before tagging: if master moved since checkout, tagging first
-          # would leave the tag on a commit the rebase orphans.
-          git pull --rebase origin master
+          # Tag the commit this run built, then merge (not rebase) master into
+          # it. A rebase would put the tag above commits that merged during the
+          # run, and the next run's LAST_TAG..HEAD would skip them: #258 shipped
+          # in v1.57.3 but was missing from its notes this way.
           git tag "v${VERSION}"
+          git pull --no-rebase --no-edit origin master
           MAJOR=$(echo "${VERSION}" | cut -d. -f1)
           git tag -f "v${MAJOR}"
           git push origin HEAD:master && git push origin "v${VERSION}" && git push -f origin "v${MAJOR}"

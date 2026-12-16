@@ -3,6 +3,7 @@
 ### Bug Fixes
 
 - **opencode**: decode JSON event responses before parsing docs (#259)
+- **hooks**: keep hooks working after a Node version change (#258)
 
 ## v1.57.2 (2026-12-16)
 
