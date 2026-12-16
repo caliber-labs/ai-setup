@@ -1,3 +1,9 @@
+## v1.57.2 (2026-12-16)
+
+### Bug Fixes
+
+- **hooks**: use forward slashes for Windows .exe/.cmd paths in hook commands (#256)
+
 ## v1.57.1 (2026-12-16)
 
 ## v1.57.0 (2026-12-16)
