@@ -1,4 +1,4 @@
-import { spawn, execSync, type ChildProcess } from 'node:child_process';
+import { spawn, execSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type {
   LLMProvider,
   LLMCallOptions,
@@ -10,6 +10,7 @@ import { parseSeatBasedError } from './seat-based-errors.js';
 import { trackUsage } from './usage.js';
 import { estimateTokens } from './utils.js';
 import { withCaliberSubprocessEnv } from '../lib/subprocess-sentinel.js';
+import { eventText, findOpenCodeError, parseOpenCodeOutput } from './opencode-output.js';
 
 // IMPORTANT: keep this a bare command name. If this ever becomes a resolved
 // absolute path, the spawnOpenCode call below needs `quoteForWindows()` per
@@ -79,7 +80,7 @@ export function isOpenCodeLoggedIn(): boolean {
 /**
  * Common spawn helper for OpenCode. Handles Windows vs Unix, env with OPENCODE_DISABLE_AUTOCOMPACT=TRUE.
  */
-function spawnOpenCode(args: string[]): ChildProcess {
+function spawnOpenCode(args: string[]): ChildProcessWithoutNullStreams {
   // Same subprocess sentinel pattern as spawnClaude — see src/lib/subprocess-sentinel.ts.
   const env = withCaliberSubprocessEnv({ ...process.env, OPENCODE_DISABLE_AUTOCOMPACT: 'TRUE' });
   if (IS_WINDOWS) {
@@ -109,14 +110,14 @@ function runCommand(args: string[], input: string, timeoutMs: number): Promise<s
     const child = spawnOpenCode(args);
     const stderrChunks: Buffer[] = [];
 
-    child.stdin!.end(input);
+    child.stdin.end(input);
 
     let stdoutData = Buffer.alloc(0);
-    child.stdout!.on('data', (chunk: Buffer) => {
+    child.stdout.on('data', (chunk: Buffer) => {
       stdoutData = Buffer.concat([stdoutData, chunk]);
     });
 
-    child.stderr!.on('data', (chunk: Buffer) => {
+    child.stderr.on('data', (chunk: Buffer) => {
       stderrChunks.push(chunk);
     });
 
@@ -146,7 +147,8 @@ function runCommand(args: string[], input: string, timeoutMs: number): Promise<s
           : code != null
             ? `OpenCode exited with code ${code}`
             : 'OpenCode exited';
-        const detail = friendly || stderr;
+        // Model errors arrive as an error event on stdout, often with no stderr.
+        const detail = friendly || stderr || findOpenCodeError(stdoutData.toString('utf-8'));
         reject(new Error(detail ? `${base}. ${detail}` : base));
       }
     });
@@ -167,29 +169,26 @@ function runCommandStream(
     const stderrChunks: Buffer[] = [];
     let settled = false;
     let lineBuffer = '';
+    let modelError: string | null = null;
 
-    child.stdin!.end(input);
+    const handleLine = (line: string) => {
+      const { text, error } = eventText(line);
+      if (error) modelError ??= error;
+      else if (text) callbacks.onText(text);
+    };
 
-    child.stdout!.on('data', (chunk: Buffer) => {
+    child.stdin.end(input);
+
+    child.stdout.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf-8');
       lineBuffer += text;
       const lines = lineBuffer.split('\n');
       // The last element may be incomplete; keep it in buffer.
       lineBuffer = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const event = JSON.parse(line);
-          if (event.type === 'text' && event.part?.text) {
-            callbacks.onText(event.part.text);
-          }
-        } catch {
-          // ignore non-JSON lines
-        }
-      }
+      for (const line of lines) handleLine(line);
     });
 
-    child.stderr!.on('data', (chunk: Buffer) => {
+    child.stderr.on('data', (chunk: Buffer) => {
       stderrChunks.push(chunk);
     });
 
@@ -217,18 +216,12 @@ function runCommandStream(
       clearTimeout(timer);
       if (settled) return;
       settled = true;
-      if (code === 0) {
-        // Process any remaining line buffer
-        if (lineBuffer.trim()) {
-          try {
-            const event = JSON.parse(lineBuffer);
-            if (event.type === 'text' && event.part?.text) {
-              callbacks.onText(event.part.text);
-            }
-          } catch {
-            // ignore
-          }
-        }
+      handleLine(lineBuffer);
+      // If OpenCode exits 0 after an error event, the stream would otherwise
+      // end empty and look like a reply with nothing to change.
+      if (code === 0 && modelError) {
+        reject(new Error(modelError));
+      } else if (code === 0) {
         callbacks.onEnd({ stopReason: 'end_turn' });
         resolve();
       } else {
@@ -239,7 +232,7 @@ function runCommandStream(
           : code != null
             ? `OpenCode exited with code ${code}`
             : 'OpenCode exited';
-        const detail = friendly || stderr;
+        const detail = friendly || stderr || modelError;
         reject(new Error(detail ? `${base}. ${detail}` : base));
       }
     });
@@ -268,7 +261,7 @@ export class OpenCodeProvider implements LLMProvider {
     const combined = system + '\n\n' + prompt;
     const model = options.model || this.defaultModel;
     const args = ['run', '--format', 'json', '--auto', '--model', model, '--', '-'];
-    const result = await runCommand(args, combined, this.timeoutMs);
+    const result = parseOpenCodeOutput(await runCommand(args, combined, this.timeoutMs));
     trackUsage(model, {
       inputTokens: estimateTokens(combined),
       outputTokens: estimateTokens(result),
