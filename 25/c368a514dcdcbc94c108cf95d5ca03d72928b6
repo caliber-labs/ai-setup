@@ -1,0 +1,35 @@
+src/lib/__tests__/hook-launcher.test.ts
+  s_acc50852eb6006::t_470e6c366259d7 463-464
+  s_acc50852eb6006::t_d3a04df6fa4785 151,246-247,251-252,359,367-369,424-425,427-435,439-442,444-446,453,456,458-462,465-469,477-478,498,500,507-525,554-558,560,562-567,600,643-644,648
+  s_acc50852eb6006::t_badad23b099bfc 131
+  s_acc50852eb6006::t_bc2851506cb6c0 40,192,214,665
+src/lib/__tests__/hooks-autostage.test.ts
+  s_acc50852eb6006::t_8f81060dc2ba2c 14-23
+src/lib/__tests__/hook-launcher-fixtures.ts
+  s_acc50852eb6006::t_bc2851506cb6c0 160-169
+src/lib/hook-launcher.ts
+  s_acc50852eb6006::t_bc2851506cb6c0 164-169
+  s_acc50852eb6006::t_e9f23676a900b1 24-33,74-78,89,95-96,99,102,104,119,121,126-127,138,151,153
+  s_acc50852eb6006::t_c5cdcf858a801f 191,194-197
+src/lib/__tests__/hook-launcher-migration.test.ts
+  s_acc50852eb6006::t_49fd88217692b4 88-91,120,207,210,215-217,271,275,290-291,298,302-303,326-327,340
+  s_acc50852eb6006::t_ead63ebae973fa 8,31
+src/lib/__tests__/hooks.test.ts
+  s_acc50852eb6006::t_3c6593f96a11e3 324,367-368,395,424-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "25c368a514dcdcbc94c108cf95d5ca03d72928b6",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
