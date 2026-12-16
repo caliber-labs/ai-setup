@@ -1,3 +1,9 @@
+## v1.57.3 (2026-12-16)
+
+### Bug Fixes
+
+- **opencode**: decode JSON event responses before parsing docs (#259)
+
 ## v1.57.2 (2026-12-16)
 
 ### Bug Fixes
