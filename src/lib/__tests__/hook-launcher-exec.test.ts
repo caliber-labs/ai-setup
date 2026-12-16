@@ -5,6 +5,7 @@ import {
   SYSTEM_PATH,
   createLauncherSandbox,
   runLauncher,
+  runSh,
   writeExecutable,
   writeSentinelBinary,
   writeTaggedCaliber,
@@ -288,6 +289,17 @@ posixDescribe('launcher with no install to run under /bin/sh', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/caliber/);
+  });
+
+  it('fails when caliber is not installed and a git hook runs it', () => {
+    const sandbox = createLauncherSandbox();
+
+    const result = runSh(sandbox, ['-c', `CALIBER_GIT_HOOK=1 /bin/sh "${sandbox.launcherFile}"`], {
+      pathEnv: SYSTEM_PATH,
+    });
+
+    expect(result.status).toBe(127);
     expect(result.stderr).toMatch(/caliber/);
   });
 

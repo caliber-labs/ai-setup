@@ -106,6 +106,7 @@ function failWhichCaliber(sandbox: Sandbox, { argv1, npmExecpath }: FailedWhichC
   resetResolvedCaliber();
   vi.mocked(execSync).mockImplementation((cmd: string) => {
     if (cmd.includes('which caliber')) throw new Error('not found');
+    if (cmd.includes('--git-path hooks')) return `${path.join(sandbox.project, '.git', 'hooks')}\n`;
     return cmd.includes('which npx')
       ? `${NPX_BINARY}\n`
       : `${path.join(sandbox.project, '.git')}\n`;

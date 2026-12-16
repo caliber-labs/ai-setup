@@ -102,9 +102,11 @@ export function createSandbox(resolved: string, homeName = 'home'): Sandbox {
 
   const resolveCaliberTo = (next: string) => {
     resetResolvedCaliber();
-    vi.mocked(execSync).mockImplementation((cmd: string) =>
-      cmd.includes('which caliber') ? `${next}\n` : `${gitDir}\n`,
-    );
+    vi.mocked(execSync).mockImplementation((cmd: string) => {
+      if (cmd.includes('which caliber')) return `${next}\n`;
+      if (cmd.includes('--git-path hooks')) return `${path.join(gitDir, 'hooks')}\n`;
+      return `${gitDir}\n`;
+    });
   };
   resolveCaliberTo(resolved);
 

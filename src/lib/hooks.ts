@@ -11,6 +11,7 @@ import {
   hasStaleCaliberPath,
   resolveHookBinary,
   resolveHookCommand,
+  writeExecutableAtomically,
 } from './hook-launcher.js';
 import { bashPath } from '../utils/windows.js';
 import { CALIBER_GIT_HOOK_ENV } from './subprocess-sentinel.js';
@@ -288,10 +289,7 @@ function createScriptHook(config: ScriptHookConfig) {
     }
     const content = getContent();
     if (fs.readFileSync(scriptPath, 'utf-8') === content) return { updated: false };
-    // Write then rename, so a hook already running keeps reading the old file.
-    const tmpPath = `${scriptPath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, content, { mode: 0o755 });
-    fs.renameSync(tmpPath, scriptPath);
+    writeExecutableAtomically(scriptPath, content);
     return { updated: true };
   }
 
@@ -374,8 +372,7 @@ function createBinaryScriptHook(config: ScriptHookConfig & { scriptContent: () =
     const result = hook.install();
     if (!result.alreadyInstalled || !fs.existsSync(config.scriptPath)) return result;
     if (!hasStaleCaliberPath(fs.readFileSync(config.scriptPath, 'utf-8'))) return result;
-    fs.writeFileSync(config.scriptPath, config.scriptContent());
-    fs.chmodSync(config.scriptPath, 0o755);
+    writeExecutableAtomically(config.scriptPath, config.scriptContent());
     return { installed: false, alreadyInstalled: false, upgraded: true };
   }
 

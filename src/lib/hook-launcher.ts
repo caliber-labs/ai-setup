@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { isNpxResolution, resolveCaliber, resolveCaliberHookInvoker } from './resolve-caliber.js';
+import { CALIBER_GIT_HOOK_ENV } from './subprocess-sentinel.js';
 
 export const HOOK_LAUNCHER_SHELL_PATH = '$HOME/.caliber/bin/caliber';
 // Only $HOME is quoted so that isCaliberCommand still matches the /caliber suffix.
@@ -63,6 +64,9 @@ if [ -z "$caliber_bin" ]; then
 fi
 if [ -z "$caliber_bin" ]; then
   echo "caliber: not found, run: npm install -g @rely-ai/caliber" >&2
+  # The pre-commit hook must fail so it prints its "refresh skipped" warning;
+  # agent hooks stay quiet for teammates who never installed caliber.
+  [ "$${CALIBER_GIT_HOOK_ENV}" = 1 ] && exit 127
   exit 0
 fi
 PATH="\${caliber_bin%/*}:$PATH"
@@ -80,9 +84,14 @@ function usesHookLauncher(resolved: string): boolean {
 
 function writeHookLauncher(target: string): void {
   fs.mkdirSync(path.dirname(target), { recursive: true });
+  writeExecutableAtomically(target, HOOK_LAUNCHER_SCRIPT);
+}
+
+/** Write then rename, so a hook already running keeps reading the old file. */
+export function writeExecutableAtomically(target: string, content: string): void {
   const temporary = `${target}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(temporary, HOOK_LAUNCHER_SCRIPT);
+    fs.writeFileSync(temporary, content);
     fs.chmodSync(temporary, 0o755);
     fs.renameSync(temporary, target);
   } finally {
@@ -140,6 +149,7 @@ function isLauncherUnusable(): boolean {
 function isStaleCaliberPath(candidate: string): boolean {
   if (candidate === launcherAbsolutePath()) return isLauncherUnusable();
   // Because no better binary exists, the path install would write again is not stale.
+  // resolveHookBinary() may create the launcher: call this only from installers.
   if (candidate === resolveCaliber() && resolveHookBinary() === candidate) return false;
   return VERSION_MANAGED_PATH.test(candidate) || !fs.existsSync(candidate);
 }
