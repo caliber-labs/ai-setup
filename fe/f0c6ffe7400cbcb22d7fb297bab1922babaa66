@@ -1,0 +1,33 @@
+src/telemetry/index.ts
+  s_acc50852eb6006::t_269ae7a6aac0ff 5,32-34,41-45
+src/telemetry/config.ts
+  s_acc50852eb6006::t_269ae7a6aac0ff 49-67,72-74,85
+  s_acc50852eb6006::t_350e6ff902afbd 46-48
+  s_acc50852eb6006::t_fbe08f30438b73 75
+  s_acc50852eb6006::t_50d130254ab6eb 82-84
+  s_acc50852eb6006::t_5259413a79e274 86
+  s_acc50852eb6006::t_d81aacf2583374 44-45,90-91
+src/cli.ts
+  s_acc50852eb6006::t_a012d6da0cfd7d 52
+README.md
+  s_acc50852eb6006::t_937a0a1fb86752 92
+src/telemetry/__tests__/telemetry.test.ts
+  s_acc50852eb6006::t_cf1f4dea800b4b 62-76,106-125
+  s_acc50852eb6006::t_198fa82303e56d 126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "fef0c6ffe7400cbcb22d7fb297bab1922babaa66",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
