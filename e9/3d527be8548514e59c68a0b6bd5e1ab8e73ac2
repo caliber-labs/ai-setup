@@ -1,0 +1,24 @@
+CONTRIBUTING.md
+  s_acc50852eb6006::t_ed5e836ca21f29 8-9
+README.md
+  s_acc50852eb6006::t_ed5e836ca21f29 26,57,77,83-84,88-91,97,101-105
+  s_acc50852eb6006::t_b8bb8c820f9aa3 92
+package.json
+  s_acc50852eb6006::t_ed5e836ca21f29 77,80,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "e93d527be8548514e59c68a0b6bd5e1ab8e73ac2",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
