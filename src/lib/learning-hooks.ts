@@ -148,7 +148,7 @@ const CURSOR_HOOKS_PATH = path.join('.cursor', 'hooks.json');
 const CURSOR_HOOK_EVENTS = [
   { event: 'postToolUse', tail: 'learn observe' },
   { event: 'postToolUseFailure', tail: 'learn observe --failure' },
-  { event: 'userPromptSubmit', tail: 'learn observe --prompt' },
+  { event: 'beforeSubmitPrompt', tail: 'learn observe --prompt' },
   { event: 'sessionEnd', tail: 'learn finalize --auto' },
 ] as const;
 
@@ -174,6 +174,37 @@ function writeCursorHooks(config: CursorHooksConfig): void {
 
 function hasCursorHook(entries: Array<{ command: string }>, tail: string): boolean {
   return entries.some((e) => isCaliberCommand(e.command, tail));
+}
+
+// Cursor has no `userPromptSubmit` event, and one unknown event name makes it
+// reject the whole project hooks.json, so none of its hooks run.
+const LEGACY_CURSOR_PROMPT_EVENT = 'userPromptSubmit';
+const CURSOR_PROMPT_EVENT = 'beforeSubmitPrompt';
+const CURSOR_PROMPT_TAIL = 'learn observe --prompt';
+
+/**
+ * Moves caliber's prompt hook from the legacy event name to the one Cursor
+ * accepts. Entries other tools put under the legacy name are left alone.
+ */
+export function migrateCursorPromptHookEvent(): boolean {
+  if (!fs.existsSync(CURSOR_HOOKS_PATH)) return false;
+  const config = readCursorHooks();
+  const legacy = config.hooks?.[LEGACY_CURSOR_PROMPT_EVENT];
+  if (!Array.isArray(legacy)) return false;
+
+  const ours = legacy.filter((e) => isCaliberCommand(e.command, CURSOR_PROMPT_TAIL));
+  if (ours.length === 0) return false;
+
+  const remaining = legacy.filter((e) => !ours.includes(e));
+  if (remaining.length > 0) config.hooks[LEGACY_CURSOR_PROMPT_EVENT] = remaining;
+  else delete config.hooks[LEGACY_CURSOR_PROMPT_EVENT];
+
+  const current = config.hooks[CURSOR_PROMPT_EVENT] ?? [];
+  if (!hasCursorHook(current, CURSOR_PROMPT_TAIL)) current.push(ours[0]);
+  config.hooks[CURSOR_PROMPT_EVENT] = current;
+
+  writeCursorHooks(config);
+  return true;
 }
 
 export function areCursorLearningHooksInstalled(): boolean {
@@ -204,7 +235,8 @@ function repairStaleCursorHooks(): boolean {
 }
 
 export function installCursorLearningHooks(): { installed: boolean; alreadyInstalled: boolean } {
-  const repaired = repairStaleCursorHooks();
+  const renamed = migrateCursorPromptHookEvent();
+  const repaired = repairStaleCursorHooks() || renamed;
   if (areCursorLearningHooksInstalled()) {
     return { installed: repaired, alreadyInstalled: !repaired };
   }
@@ -228,6 +260,7 @@ export function installCursorLearningHooks(): { installed: boolean; alreadyInsta
 }
 
 export function removeCursorLearningHooks(): { removed: boolean; notFound: boolean } {
+  migrateCursorPromptHookEvent();
   const config = readCursorHooks();
   let removedAny = false;
 
