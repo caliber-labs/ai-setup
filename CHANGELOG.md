@@ -1,3 +1,9 @@
+## v1.57.4 (2026-12-16)
+
+### Bug Fixes
+
+- **cursor**: install the prompt hook under beforeSubmitPrompt (#270)
+
 ## v1.57.3 (2026-12-16)
 
 ### Bug Fixes
