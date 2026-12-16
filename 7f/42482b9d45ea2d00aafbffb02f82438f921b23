@@ -1,0 +1,21 @@
+.claude/hooks/caliber-check-sync.sh
+  s_acc50852eb6006::t_23441233416ba7 8-20
+src/commands/__tests__/refresh.test.ts
+  s_acc50852eb6006::t_bd3896e75a3353 2-4,101-102,106-110,119-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "7f42482b9d45ea2d00aafbffb02f82438f921b23",
+  "prompts": {},
+  "sessions": {
+    "s_acc50852eb6006": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ae8adfb-54af-4592-b329-465d0a6c1181",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
