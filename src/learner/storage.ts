@@ -37,6 +37,7 @@ export interface LearningState {
   eventCount: number;
   lastAnalysisTimestamp: string | null;
   lastAnalysisEventCount: number;
+  lastSpawnEventCount?: number;
 }
 
 const DEFAULT_STATE: LearningState = {
@@ -44,6 +45,7 @@ const DEFAULT_STATE: LearningState = {
   eventCount: 0,
   lastAnalysisTimestamp: null,
   lastAnalysisEventCount: 0,
+  lastSpawnEventCount: 0,
 };
 
 export function ensureLearningDir(): void {
@@ -74,7 +76,9 @@ function trimSessionFileIfNeeded(filePath: string): void {
       resetState();
       return;
     }
-  } catch { return; }
+  } catch {
+    return;
+  }
 
   const state = readState();
   if (state.eventCount + 1 > LEARNING_MAX_EVENTS) {
@@ -98,9 +102,10 @@ export function appendPromptEvent(event: PromptEvent): void {
   ensureLearningDir();
   const truncated = {
     ...event,
-    prompt_content: event.prompt_content.length > MAX_PROMPT_LENGTH
-      ? event.prompt_content.slice(0, MAX_PROMPT_LENGTH)
-      : event.prompt_content,
+    prompt_content:
+      event.prompt_content.length > MAX_PROMPT_LENGTH
+        ? event.prompt_content.slice(0, MAX_PROMPT_LENGTH)
+        : event.prompt_content,
   };
   const filePath = sessionFilePath();
   fs.appendFileSync(filePath, JSON.stringify(truncated) + '\n');
@@ -117,7 +122,9 @@ export function readAllEvents(): SessionEvent[] {
       resetState();
       return [];
     }
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 
   const lines = fs.readFileSync(filePath, 'utf-8').split('\n').filter(Boolean);
   const events: SessionEvent[] = [];
@@ -137,7 +144,9 @@ export function getEventCount(): number {
   try {
     const stat = fs.statSync(filePath);
     if (stat.size > MAX_SESSION_FILE_BYTES) return 0;
-  } catch { return 0; }
+  } catch {
+    return 0;
+  }
 
   const content = fs.readFileSync(filePath, 'utf-8');
   return content.split('\n').filter(Boolean).length;
@@ -200,7 +209,11 @@ export function acquireFinalizeLock(): boolean {
       // Can't stat or read — treat as stale
     }
     // Stale lock — remove it before re-creating
-    try { fs.unlinkSync(lockPath); } catch { /* race — another process may have cleaned it */ }
+    try {
+      fs.unlinkSync(lockPath);
+    } catch {
+      /* race — another process may have cleaned it */
+    }
   }
 
   try {

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { quoteForWindows } from '../utils/windows.js';
 import { readStdin } from '../learner/stdin.js';
@@ -67,6 +68,95 @@ const MIN_EVENTS_FOR_ANALYSIS = 25;
 const MIN_EVENTS_AUTO = 10;
 const AUTO_SETTLE_MS = 200;
 const INCREMENTAL_INTERVAL = 50;
+const FINALIZE_INCREMENTAL_ARGS = ['learn', 'finalize', '--auto', '--incremental'] as const;
+const NODE_EXECUTABLE_RE = /(?:^|[\\/])node(?:\.exe)?$/i;
+const WINDOWS_DIRECT_EXE_RE = /\.exe$/i;
+const NPX_SUFFIX = ' --yes @rely-ai/caliber';
+
+function isCaliberBinScript(
+  scriptPath: string | undefined,
+  existsSync: (p: string) => boolean,
+): scriptPath is string {
+  if (!scriptPath) return false;
+  if (!/\.(?:js|mjs|cjs)$/i.test(scriptPath)) return false;
+  if (/[\\/](?:vitest|jest|tsx|ts-node)[\\/]/i.test(scriptPath)) return false;
+  const base = path.posix.basename(scriptPath.replace(/\\/g, '/'));
+  if (!/^(?:bin|caliber)\.(?:m|c)?js$/i.test(base)) return false;
+  return existsSync(scriptPath);
+}
+
+export interface IncrementalFinalizeSpawnSpec {
+  command: string;
+  args: string[];
+  shell: boolean;
+}
+
+export interface IncrementalFinalizeSpawnDeps {
+  platform?: NodeJS.Platform;
+  execPath?: string;
+  entryScript?: string;
+  moduleScript?: string;
+  existsSync?: (p: string) => boolean;
+  findNodeExecutable?: () => string | null;
+  resolveCaliberBin?: () => string;
+  isNpx?: () => boolean;
+}
+
+/**
+ * Resolve how `learnObserveCommand` should spawn the background incremental
+ * finalize process.
+ *
+ * On Windows, spawning a `.cmd` or `.exe` package-manager shim (npm, Bun, etc.)
+ * routes through `cmd.exe` or a console-subsystem shim and flashes a visible
+ * console window. Invoking the `node` executable directly against the
+ * bundled `dist/bin.js` with `shell: false` and `windowsHide: true` avoids both
+ * `cmd.exe` and any shim executable.
+ */
+export function resolveIncrementalFinalizeSpawn(
+  deps: IncrementalFinalizeSpawnDeps = {},
+): IncrementalFinalizeSpawnSpec {
+  const platform = deps.platform ?? process.platform;
+  const execPath = deps.execPath ?? process.execPath;
+  const existsSync = deps.existsSync ?? fs.existsSync;
+  const entryScript = deps.entryScript !== undefined ? deps.entryScript : process.argv[1];
+  const moduleScript =
+    deps.moduleScript !== undefined ? deps.moduleScript : fileURLToPath(import.meta.url);
+
+  if (platform === 'win32') {
+    const scriptPath = isCaliberBinScript(entryScript, existsSync)
+      ? entryScript
+      : isCaliberBinScript(moduleScript, existsSync)
+        ? moduleScript
+        : null;
+
+    if (scriptPath) {
+      const nodeExe = NODE_EXECUTABLE_RE.test(execPath)
+        ? execPath
+        : (deps.findNodeExecutable?.() ?? null);
+      if (nodeExe) {
+        return {
+          command: nodeExe,
+          args: [scriptPath, ...FINALIZE_INCREMENTAL_ARGS],
+          shell: false,
+        };
+      }
+    }
+  }
+
+  const bin = deps.resolveCaliberBin ? deps.resolveCaliberBin() : 'caliber';
+  const isNpx = deps.isNpx ? deps.isNpx() : false;
+  const [exe, binArgs] = isNpx
+    ? [bin.slice(0, -NPX_SUFFIX.length) || 'npx', ['--yes', '@rely-ai/caliber']]
+    : [bin, []];
+  const args = [...binArgs, ...FINALIZE_INCREMENTAL_ARGS];
+  const needsShell = platform === 'win32' && !WINDOWS_DIRECT_EXE_RE.test(exe);
+
+  return {
+    command: exe,
+    args,
+    shell: needsShell,
+  };
+}
 
 /**
  * Build the human-readable lines shown when learnings are rotated out at the
@@ -168,58 +258,81 @@ export async function learnObserveCommand(options: { failure?: boolean; prompt?:
     const state = readState();
     state.eventCount++;
     if (!state.sessionId) state.sessionId = sessionId;
+
+    // Rate-limit incremental finalize by spawn count as well as completed analysis
+    // count so early exits or failures do not cause a respawn on every event (#253).
+    const lastTriggerEventCount = Math.max(
+      state.lastAnalysisEventCount || 0,
+      state.lastSpawnEventCount || 0,
+    );
+    const shouldSpawnIncremental = state.eventCount - lastTriggerEventCount >= INCREMENTAL_INTERVAL;
+    if (shouldSpawnIncremental) {
+      state.lastSpawnEventCount = state.eventCount;
+    }
     writeState(state);
 
     // Trigger incremental learning mid-session every INCREMENTAL_INTERVAL events
-    const eventsSinceLastAnalysis = state.eventCount - (state.lastAnalysisEventCount || 0);
-    if (eventsSinceLastAnalysis >= INCREMENTAL_INTERVAL) {
+    if (shouldSpawnIncremental) {
+      let logFd: number | null = null;
       try {
-        const { resolveCaliber, isNpxResolution } = await import('../lib/resolve-caliber.js');
-        const bin = resolveCaliber();
-        const { spawn } = await import('child_process');
+        const { resolveCaliber, isNpxResolution, pickExecutable } =
+          await import('../lib/resolve-caliber.js');
+        const { spawn, execSync } = await import('child_process');
         const logPath = path.join(getLearningDir(), LEARNING_FINALIZE_LOG);
         if (!fs.existsSync(getLearningDir())) fs.mkdirSync(getLearningDir(), { recursive: true });
-        const logFd = fs.openSync(logPath, 'a');
-        // resolveCaliber() returns multi-word strings only for npx invocations:
-        // '<npx_path> --yes @rely-ai/caliber'. The npx path itself may contain
-        // spaces, so split(' ') is fragile. Detect the known suffix instead.
-        const NPX_SUFFIX = ' --yes @rely-ai/caliber';
-        const [exe, binArgs] = isNpxResolution()
-          ? [bin.slice(0, -NPX_SUFFIX.length) || 'npx', ['--yes', '@rely-ai/caliber']]
-          : [bin, []];
-        // Windows requires shell:true to spawn .cmd/.bat (CVE-2024-27980 hardening),
-        // and shell:true skips Node's exe quoting — quote here so paths like
-        // `C:\Users\First Last\AppData\Roaming\npm\caliber.cmd` survive cmd.exe parsing.
-        const isWin = process.platform === 'win32';
-        const argsArray = [...binArgs, 'learn', 'finalize', '--auto', '--incremental'];
-        const child = isWin
-          ? spawn([`"${exe}"`, ...argsArray.map(quoteForWindows)].join(' '), {
+        logFd = fs.openSync(logPath, 'a');
+
+        const spec = resolveIncrementalFinalizeSpawn({
+          resolveCaliberBin: resolveCaliber,
+          isNpx: isNpxResolution,
+          findNodeExecutable: () => {
+            try {
+              const out = execSync('where node', {
+                encoding: 'utf-8',
+                stdio: ['pipe', 'pipe', 'pipe'],
+                windowsHide: true,
+              }).trim();
+              return pickExecutable(out) || null;
+            } catch {
+              return null;
+            }
+          },
+        });
+
+        // Strip CLAUDECODE from the detached background worker so it is not
+        // treated as a synchronous SessionEnd cascade inside a user Claude session
+        // (F-P0-9), while keeping CALIBER_SUBPROCESS unset so finalize runs.
+        const childEnv: NodeJS.ProcessEnv = { ...process.env };
+        delete childEnv.CLAUDECODE;
+
+        const child = spec.shell
+          ? spawn([`"${spec.command}"`, ...spec.args.map(quoteForWindows)].join(' '), {
               detached: true,
               stdio: ['ignore', logFd, logFd],
               windowsHide: true,
               shell: true,
+              env: childEnv,
             })
-          : spawn(exe, argsArray, {
+          : spawn(spec.command, spec.args, {
               detached: true,
               stdio: ['ignore', logFd, logFd],
               windowsHide: true,
+              env: childEnv,
             });
-        // If spawn fails the child never advances lastAnalysisEventCount, so without
-        // this guard every subsequent observe call past the threshold re-fires the
-        // broken spawn. Bump the counter on error to back off until the next interval.
         child.on('error', () => {
+          // Best effort — lastSpawnEventCount already backed off before spawn.
+        });
+        child.unref();
+      } catch {
+        // Best effort — don't block the hook
+      } finally {
+        if (logFd !== null) {
           try {
-            const s = readState();
-            s.lastAnalysisEventCount = s.eventCount;
-            writeState(s);
+            fs.closeSync(logFd);
           } catch {
             // Best effort
           }
-        });
-        child.unref();
-        fs.closeSync(logFd);
-      } catch {
-        // Best effort — don't block the hook
+        }
       }
     }
   } catch {
