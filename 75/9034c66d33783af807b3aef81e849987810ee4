@@ -1,0 +1,81 @@
+src/writers/__tests__/staging.test.ts
+  s_cff815f8cb799c::t_40aa95ef218c71 17-18
+src/writers/claude/index.ts
+  s_cff815f8cb799c::t_1d36400e84e321 4,17,26,29-30,38-39,42,59
+src/writers/__tests__/opencode.test.ts
+  s_cff815f8cb799c::t_40aa95ef218c71 12-13
+src/writers/opencode/index.ts
+  s_cff815f8cb799c::t_1d36400e84e321 5,19,34,37
+  s_cff815f8cb799c::t_64484daf460fd1 29-33
+src/lib/sanitize.ts
+  s_cff815f8cb799c::t_d00dcfdc7e56ea 1,16-75,77-124
+  s_cff815f8cb799c::t_1d36400e84e321 126-128
+  s_cff815f8cb799c::t_3ce166da9cdaaa 125
+src/writers/index.ts
+  s_cff815f8cb799c::t_64484daf460fd1 153-157,193-195
+  s_cff815f8cb799c::t_6e69f63d74e057 10,28-29,31-32,63,98-101,125-139,142-143,149,165,168,176,185
+src/commands/setup-files.ts
+  s_cff815f8cb799c::t_d34335bb6b6d45 3-4,13-15,22-30,37,58,80,94,110,136,156
+  s_cff815f8cb799c::t_506460d72e0992 157
+src/writers/__tests__/codex.test.ts
+  s_cff815f8cb799c::t_40aa95ef218c71 12-13
+src/writers/github-copilot/index.ts
+  s_cff815f8cb799c::t_1d36400e84e321 4,15-16,24,28-32
+  s_cff815f8cb799c::t_64484daf460fd1 18
+src/writers/backup.ts
+  s_cff815f8cb799c::t_6e69f63d74e057 4,28
+  s_cff815f8cb799c::t_d34335bb6b6d45 14,27
+src/lib/git-sha.ts
+  s_cff815f8cb799c::t_4e4462616b476f 1-6
+src/lib/git-diff.ts
+  s_cff815f8cb799c::t_ce24a50087597c 1-2,35-37,39,43,61-63,69-71,76,79-80,82,86,91
+src/lib/__tests__/git-diff.test.ts
+  s_cff815f8cb799c::t_c09c555fb15df4 2,5,8,11,13-16,21,34-35,51-52,68-69,84-85,97-163
+src/lib/state.ts
+  s_cff815f8cb799c::t_ce24a50087597c 3,5,10-12,29,31-34,50,54
+src/writers/cursor/index.ts
+  s_cff815f8cb799c::t_1d36400e84e321 8,21,31,35-36,43-44,47,62
+src/lib/__tests__/path-containment.test.ts
+  s_cff815f8cb799c::t_b094a1b7db6e07 1-5,7-8,20-96,105-157
+  s_cff815f8cb799c::t_b22ded9dafa76e 6,97-104
+  s_cff815f8cb799c::t_64484daf460fd1 9-19
+src/test/fs-helpers.ts
+  s_cff815f8cb799c::t_b22ded9dafa76e 1-13
+src/lib/__tests__/state.test.ts
+  s_cff815f8cb799c::t_320230d74bad19 1-86,91-93
+  s_cff815f8cb799c::t_64484daf460fd1 87-90
+src/writers/codex/index.ts
+  s_cff815f8cb799c::t_1d36400e84e321 4,14,23-24,27
+src/writers/__tests__/refresh.test.ts
+  s_cff815f8cb799c::t_40aa95ef218c71 11-12
+src/writers/refresh.ts
+  s_cff815f8cb799c::t_03f9c436048bdb 4,6,26-51,55-57,62,65-66,73-78,81
+  s_cff815f8cb799c::t_64484daf460fd1 52-54
+src/writers/__tests__/cursor-skills.test.ts
+  s_cff815f8cb799c::t_40aa95ef218c71 12-13
+src/writers/__tests__/path-traversal.test.ts
+  s_cff815f8cb799c::t_64484daf460fd1 81-83,95,237-239,263-266,294-296
+  s_cff815f8cb799c::t_461502faefabfd 1-80,84-94,96-236,240-262,267-293,297-389
+src/commands/refresh.ts
+  s_cff815f8cb799c::t_3c925168e8ed62 9-10,113,139,219-220,224,248
+src/lib/__tests__/git-diff-injection.test.ts
+  s_cff815f8cb799c::t_64484daf460fd1 17-25
+  s_cff815f8cb799c::t_c31721c142c40d 1,58-61,63-66,69-70
+  s_cff815f8cb799c::t_18d382eaff645b 2-16,26-57,62,67-68,71-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.15",
+  "base_commit_sha": "759034c66d33783af807b3aef81e849987810ee4",
+  "prompts": {},
+  "sessions": {
+    "s_cff815f8cb799c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "72f32f4d-dcc5-4946-a73b-065638d4021e",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Alon Peslin <alonp2098@gmail.com>"
+    }
+  }
+}
