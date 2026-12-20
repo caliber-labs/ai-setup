@@ -5,6 +5,7 @@ import {
   getCursorLearningsRule,
   getCursorSyncRule,
 } from '../pre-commit-block.js';
+import { assertSafeFilename, assertWithinCwd } from '../../lib/sanitize.js';
 
 interface CursorConfig {
   cursorrules?: string;
@@ -17,6 +18,7 @@ export function writeCursorConfig(config: CursorConfig): string[] {
   const written: string[] = [];
 
   if (config.cursorrules) {
+    assertWithinCwd('.cursorrules');
     fs.writeFileSync('.cursorrules', config.cursorrules);
     written.push('.cursorrules');
   }
@@ -26,19 +28,23 @@ export function writeCursorConfig(config: CursorConfig): string[] {
   const syncRule = getCursorSyncRule();
   const allRules = [...(config.rules || []), preCommitRule, learningsRule, syncRule];
   const rulesDir = path.join('.cursor', 'rules');
+  assertWithinCwd(rulesDir);
   if (!fs.existsSync(rulesDir)) fs.mkdirSync(rulesDir, { recursive: true });
 
   for (const rule of allRules) {
-    const rulePath = path.join(rulesDir, rule.filename);
+    const rulePath = path.join(rulesDir, assertSafeFilename(rule.filename, 'rule filename'));
+    assertWithinCwd(rulePath);
     fs.writeFileSync(rulePath, rule.content);
     written.push(rulePath);
   }
 
   if (config.skills?.length) {
     for (const skill of config.skills) {
-      const skillDir = path.join('.cursor', 'skills', skill.name);
+      const skillDir = path.join('.cursor', 'skills', assertSafeFilename(skill.name, 'skill name'));
+      assertWithinCwd(skillDir);
       if (!fs.existsSync(skillDir)) fs.mkdirSync(skillDir, { recursive: true });
       const skillPath = path.join(skillDir, 'SKILL.md');
+      assertWithinCwd(skillPath);
       const frontmatter = [
         '---',
         `name: ${skill.name}`,
@@ -53,6 +59,7 @@ export function writeCursorConfig(config: CursorConfig): string[] {
 
   if (config.mcpServers && Object.keys(config.mcpServers).length > 0) {
     const cursorDir = '.cursor';
+    assertWithinCwd(path.join(cursorDir, 'mcp.json'));
     if (!fs.existsSync(cursorDir)) fs.mkdirSync(cursorDir, { recursive: true });
 
     const mcpPath = path.join(cursorDir, 'mcp.json');

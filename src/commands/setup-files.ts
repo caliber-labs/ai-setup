@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { BUILTIN_SKILLS, buildSkillContent } from '../lib/builtin-skills.js';
-import { sanitizePath } from '../lib/sanitize.js';
+import { assertSafeFilename, assertWithinCwd } from '../lib/sanitize.js';
+import { getDeletionPaths } from '../writers/index.js';
 
 export { buildSkillContent };
 
@@ -9,19 +10,31 @@ export function collectSetupFiles(
   targetAgent?: ('claude' | 'cursor' | 'codex' | 'opencode' | 'github-copilot')[],
 ): Array<{ path: string; content: string }> {
   const files: Array<{ path: string; content: string }> = [];
+  // Deletions are not previewed as files, but a hostile path must fail here
+  // rather than at write time.
+  getDeletionPaths({ deletions: setup.deletions as Array<{ filePath: string; reason: string }> });
   const claude = setup.claude as Record<string, unknown> | undefined;
   const cursor = setup.cursor as Record<string, unknown> | undefined;
   const codex = setup.codex as Record<string, unknown> | undefined;
 
   if (claude) {
     if (claude.claudeMd) files.push({ path: 'CLAUDE.md', content: claude.claudeMd as string });
+    const claudeRules = claude.rules as Array<{ filename: string; content: string }> | undefined;
+    if (Array.isArray(claudeRules)) {
+      for (const rule of claudeRules) {
+        files.push({
+          path: `.claude/rules/${assertSafeFilename(rule.filename, 'rule filename')}`,
+          content: rule.content,
+        });
+      }
+    }
     const skills = claude.skills as
       | Array<{ name: string; description: string; content: string }>
       | undefined;
     if (Array.isArray(skills)) {
       for (const skill of skills) {
         files.push({
-          path: `.claude/skills/${sanitizePath(skill.name)}/SKILL.md`,
+          path: `.claude/skills/${assertSafeFilename(skill.name, 'skill name')}/SKILL.md`,
           content: buildSkillContent(skill),
         });
       }
@@ -42,7 +55,7 @@ export function collectSetupFiles(
     if (Array.isArray(codexSkills)) {
       for (const skill of codexSkills) {
         files.push({
-          path: `.agents/skills/${sanitizePath(skill.name)}/SKILL.md`,
+          path: `.agents/skills/${assertSafeFilename(skill.name, 'skill name')}/SKILL.md`,
           content: buildSkillContent(skill),
         });
       }
@@ -64,7 +77,7 @@ export function collectSetupFiles(
     if (Array.isArray(cursorSkills)) {
       for (const skill of cursorSkills) {
         files.push({
-          path: `.cursor/skills/${sanitizePath(skill.name)}/SKILL.md`,
+          path: `.cursor/skills/${assertSafeFilename(skill.name, 'skill name')}/SKILL.md`,
           content: buildSkillContent(skill),
         });
       }
@@ -78,7 +91,7 @@ export function collectSetupFiles(
     const rules = cursor.rules as Array<{ filename: string; content: string }> | undefined;
     if (Array.isArray(rules)) {
       for (const rule of rules) {
-        files.push({ path: `.cursor/rules/${sanitizePath(rule.filename)}`, content: rule.content });
+        files.push({ path: `.cursor/rules/${assertSafeFilename(rule.filename, 'rule filename')}`, content: rule.content });
       }
     }
   }
@@ -94,7 +107,7 @@ export function collectSetupFiles(
     if (Array.isArray(opencodeSkills)) {
       for (const skill of opencodeSkills) {
         files.push({
-          path: `.opencode/skills/${sanitizePath(skill.name)}/SKILL.md`,
+          path: `.opencode/skills/${assertSafeFilename(skill.name, 'skill name')}/SKILL.md`,
           content: buildSkillContent(skill),
         });
       }
@@ -120,7 +133,7 @@ export function collectSetupFiles(
     if (Array.isArray(instructionFiles)) {
       for (const file of instructionFiles) {
         files.push({
-          path: `.github/instructions/${sanitizePath(file.filename)}`,
+          path: `.github/instructions/${assertSafeFilename(file.filename, 'instruction filename')}`,
           content: file.content,
         });
       }
@@ -139,6 +152,8 @@ export function collectSetupFiles(
     const stubContent = `# AGENTS.md\n\nThis project uses AI coding agents configured by [Caliber](https://github.com/caliber-ai-org/ai-setup).\n\n${agentRefs.join(' ')}\n`;
     files.push({ path: 'AGENTS.md', content: stubContent });
   }
+
+  for (const file of files) assertWithinCwd(file.path);
 
   return files;
 }

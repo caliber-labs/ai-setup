@@ -9,6 +9,8 @@ import { writeCodexConfig } from '../codex/index.js';
 describe('writeCodexConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // fs is automocked: report every path as its own canonical form.
+    vi.mocked(fs.realpathSync).mockImplementation((p) => String(p));
     vi.mocked(fs.existsSync).mockReturnValue(false);
   });
 

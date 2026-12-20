@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { appendManagedBlocks } from '../pre-commit-block.js';
+import { assertSafeFilename, assertWithinCwd } from '../../lib/sanitize.js';
 
 interface CodexConfig {
   agentsMd: string;
@@ -10,6 +11,7 @@ interface CodexConfig {
 export function writeCodexConfig(config: CodexConfig): string[] {
   const written: string[] = [];
 
+  assertWithinCwd('AGENTS.md');
   fs.writeFileSync(
     'AGENTS.md',
     appendManagedBlocks(config.agentsMd, 'codex'),
@@ -18,9 +20,11 @@ export function writeCodexConfig(config: CodexConfig): string[] {
 
   if (config.skills?.length) {
     for (const skill of config.skills) {
-      const skillDir = path.join('.agents', 'skills', skill.name);
+      const skillDir = path.join('.agents', 'skills', assertSafeFilename(skill.name, 'skill name'));
+      assertWithinCwd(skillDir);
       if (!fs.existsSync(skillDir)) fs.mkdirSync(skillDir, { recursive: true });
       const skillPath = path.join(skillDir, 'SKILL.md');
+      assertWithinCwd(skillPath);
       const frontmatter = [
         '---',
         `name: ${skill.name}`,

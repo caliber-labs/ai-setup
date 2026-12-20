@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { BACKUPS_DIR } from '../constants.js';
+import { assertPathWithinDir, assertWithinCwd } from '../lib/sanitize.js';
 
 export function createBackup(files: string[]): string {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -10,6 +11,7 @@ export function createBackup(files: string[]): string {
     if (!fs.existsSync(file)) continue;
 
     const dest = path.join(backupDir, file);
+    assertPathWithinDir(path.resolve(dest), backupDir);
     const destDir = path.dirname(dest);
     if (!fs.existsSync(destDir)) {
       fs.mkdirSync(destDir, { recursive: true });
@@ -22,6 +24,8 @@ export function createBackup(files: string[]): string {
 
 export function restoreBackup(backupDir: string, file: string): boolean {
   const backupFile = path.join(backupDir, file);
+  assertPathWithinDir(path.resolve(backupFile), backupDir);
+  assertWithinCwd(file);
   if (!fs.existsSync(backupFile)) return false;
 
   const destDir = path.dirname(file);

@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { appendManagedBlocks, type TargetAgent } from './pre-commit-block.js';
+import { assertSafeFilename, assertWithinCwd } from '../lib/sanitize.js';
 
-interface RefreshDocs {
+export interface RefreshDocs {
   agentsMd?: string | null;
   claudeMd?: string | null;
   claudeRules?: Array<{ filename: string; content: string }> | null;
@@ -22,23 +23,62 @@ function inferActiveTargets(docs: RefreshDocs): TargetAgent[] {
   return targets;
 }
 
+function refreshPath(dir: string, relPath: string): string {
+  return (dir === '.' ? relPath : path.join(dir, relPath)).replace(/\\/g, '/');
+}
+
+/**
+ * Every file a refresh of `dir` would write, relative to the project root.
+ * Filenames come from LLM output, so each one is validated as a single safe
+ * segment; the result is what callers snapshot, back up and then write.
+ */
+export function getRefreshTargetPaths(docs: Record<string, unknown>, dir: string = '.'): string[] {
+  const p = (relPath: string): string => refreshPath(dir, relPath);
+  const group = (value: unknown, prefix: string, label: string): string[] => {
+    if (!Array.isArray(value)) return [];
+    return value.map((entry) =>
+      p(`${prefix}/${assertSafeFilename((entry as { filename?: unknown })?.filename, label)}`),
+    );
+  };
+
+  const files: string[] = [];
+  if (docs.agentsMd) files.push(p('AGENTS.md'));
+  if (docs.claudeMd) files.push(p('CLAUDE.md'));
+  files.push(...group(docs.claudeRules, '.claude/rules', 'rule filename'));
+  if (docs.readmeMd) files.push(p('README.md'));
+  if (docs.cursorrules) files.push(p('.cursorrules'));
+  files.push(...group(docs.cursorRules, '.cursor/rules', 'rule filename'));
+  if (docs.copilotInstructions) files.push(p('.github/copilot-instructions.md'));
+  files.push(
+    ...group(docs.copilotInstructionFiles, '.github/instructions', 'instruction filename'),
+  );
+  return files;
+}
+
 function writeFileGroup(
   groupDir: string,
   files: Array<{ filename: string; content: string }>,
 ): string[] {
+  assertWithinCwd(groupDir);
   fs.mkdirSync(groupDir, { recursive: true });
   return files.map((file) => {
-    const filePath = path.join(groupDir, file.filename);
+    const filePath = path.join(groupDir, assertSafeFilename(file.filename, 'filename'));
+    assertWithinCwd(filePath);
     fs.writeFileSync(filePath, file.content);
     return filePath.replace(/\\/g, '/');
   });
 }
 
 export function writeRefreshDocs(docs: RefreshDocs, dir: string = '.'): string[] {
+  // Validate every target before touching the disk so a bad entry cannot leave
+  // a half-written refresh behind.
+  for (const target of getRefreshTargetPaths(docs as Record<string, unknown>, dir)) {
+    assertWithinCwd(target);
+  }
+
   const written: string[] = [];
   const targets = inferActiveTargets(docs);
-  const p = (relPath: string): string =>
-    (dir === '.' ? relPath : path.join(dir, relPath)).replace(/\\/g, '/');
+  const p = (relPath: string): string => refreshPath(dir, relPath);
   const ensureParent = (filePath: string): void => {
     const parent = path.dirname(filePath);
     if (parent !== '.' && !fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });

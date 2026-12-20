@@ -1,4 +1,5 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
+import { isValidGitSha } from './git-sha.js';
 
 const MAX_DIFF_BYTES = 100_000;
 // Large projects can have tens of thousands of untracked build artifacts.
@@ -31,12 +32,15 @@ function excludeArgs(): string[] {
   return DOC_PATTERNS.flatMap((p) => ['--', `:!${p}`]);
 }
 
-function safeExec(cmd: string): string {
+// Arguments go straight to git's argv — never through a shell — so values that
+// originate outside this process cannot be interpreted as shell syntax.
+function safeExec(args: string[]): string {
   try {
-    return execSync(cmd, {
+    return execFileSync('git', args, {
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      shell: false,
       maxBuffer: 10 * 1024 * 1024,
     }).trim();
   } catch {
@@ -54,34 +58,37 @@ export interface DiffResult {
 }
 
 export function collectDiff(lastSha: string | null): DiffResult {
+  // lastSha comes from .caliber/.caliber-state.json, which a repository can ship.
+  // Anything that is not a plain object id is ignored, as if there was no baseline.
+  const baseSha = isValidGitSha(lastSha) ? lastSha : null;
   let committedDiff = '';
   let stagedDiff = '';
   let unstagedDiff = '';
   let changedFiles: string[] = [];
 
-  if (lastSha) {
-    committedDiff = safeExec(`git diff ${lastSha}..HEAD ${excludeArgs().join(' ')}`);
-    const committedFiles = safeExec(`git diff --name-only ${lastSha}..HEAD`);
+  if (baseSha) {
+    committedDiff = safeExec(['diff', `${baseSha}..HEAD`, ...excludeArgs()]);
+    const committedFiles = safeExec(['diff', '--name-only', `${baseSha}..HEAD`]);
     if (committedFiles) {
       changedFiles.push(...committedFiles.split('\n').filter(Boolean));
     }
   } else {
-    committedDiff = safeExec('git log --oneline -20');
+    committedDiff = safeExec(['log', '--oneline', '-20']);
   }
 
-  stagedDiff = safeExec(`git diff --cached ${excludeArgs().join(' ')}`);
-  unstagedDiff = safeExec(`git diff ${excludeArgs().join(' ')}`);
+  stagedDiff = safeExec(['diff', '--cached', ...excludeArgs()]);
+  unstagedDiff = safeExec(['diff', ...excludeArgs()]);
 
-  const stagedFiles = safeExec('git diff --cached --name-only');
+  const stagedFiles = safeExec(['diff', '--cached', '--name-only']);
   if (stagedFiles) {
     changedFiles.push(...stagedFiles.split('\n').filter(Boolean));
   }
-  const unstagedFiles = safeExec('git diff --name-only');
+  const unstagedFiles = safeExec(['diff', '--name-only']);
   if (unstagedFiles) {
     changedFiles.push(...unstagedFiles.split('\n').filter(Boolean));
   }
 
-  const untrackedFiles = safeExec('git ls-files --others --exclude-standard');
+  const untrackedFiles = safeExec(['ls-files', '--others', '--exclude-standard']);
   if (untrackedFiles) {
     changedFiles.push(...untrackedFiles.split('\n').filter(Boolean));
   }

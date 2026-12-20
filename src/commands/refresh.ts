@@ -6,7 +6,8 @@ import pLimit from 'p-limit';
 import { isGitRepo } from '../fingerprint/git.js';
 import { collectDiff, scopeDiffToDir, type DiffResult } from '../lib/git-diff.js';
 import { readState, writeState, getCurrentHeadSha } from '../lib/state.js';
-import { writeRefreshDocs } from '../writers/refresh.js';
+import { writeRefreshDocs, getRefreshTargetPaths } from '../writers/refresh.js';
+import { assertPathWithinDir } from '../lib/sanitize.js';
 import { collectFingerprint } from '../fingerprint/index.js';
 import { refreshDocs } from '../ai/refresh.js';
 import { readLearnedSection } from '../learner/writer.js';
@@ -109,27 +110,7 @@ export function collectFilesToWrite(
   updatedDocs: Record<string, unknown>,
   dir: string = '.',
 ): string[] {
-  const files: string[] = [];
-  const p = (relPath: string): string =>
-    (dir === '.' ? relPath : path.join(dir, relPath)).replace(/\\/g, '/');
-  if (updatedDocs.agentsMd) files.push(p('AGENTS.md'));
-  if (updatedDocs.claudeMd) files.push(p('CLAUDE.md'));
-  if (Array.isArray(updatedDocs.claudeRules)) {
-    for (const r of updatedDocs.claudeRules as Array<{ filename: string }>)
-      files.push(p(`.claude/rules/${r.filename}`));
-  }
-  if (updatedDocs.readmeMd) files.push(p('README.md'));
-  if (updatedDocs.cursorrules) files.push(p('.cursorrules'));
-  if (Array.isArray(updatedDocs.cursorRules)) {
-    for (const r of updatedDocs.cursorRules as Array<{ filename: string }>)
-      files.push(p(`.cursor/rules/${r.filename}`));
-  }
-  if (updatedDocs.copilotInstructions) files.push(p('.github/copilot-instructions.md'));
-  if (Array.isArray(updatedDocs.copilotInstructionFiles)) {
-    for (const f of updatedDocs.copilotInstructionFiles as Array<{ filename: string }>)
-      files.push(p(`.github/instructions/${f.filename}`));
-  }
-  return files;
+  return getRefreshTargetPaths(updatedDocs, dir);
 }
 
 const REFRESH_COOLDOWN_MS = 30_000;
@@ -155,6 +136,7 @@ async function refreshDir(
   const suppress = !!options.suppressSpinner;
   const effectiveQuiet = quiet || suppress;
   const prefix = options.label ? `${chalk.bold(options.label)} ` : '';
+  assertPathWithinDir(dir, repoDir);
   const absDir = dir === '.' ? repoDir : path.resolve(repoDir, dir);
   const scope = dir === '.' ? undefined : dir;
 
@@ -234,9 +216,12 @@ async function refreshDir(
     return { written: [], fileChanges: [], syncedAgents: [], changesSummary: null };
   }
 
+  // Throws on any LLM-supplied filename that is not a safe single segment, and
+  // every path is checked again below because it is read, rewritten or deleted.
   const allFilesToWrite = collectFilesToWrite(response.updatedDocs, dir);
   const preRefreshContents = new Map<string, string | null>();
   for (const filePath of allFilesToWrite) {
+    assertPathWithinDir(filePath, repoDir);
     const fullPath = path.resolve(repoDir, filePath);
     try {
       preRefreshContents.set(filePath, fs.readFileSync(fullPath, 'utf-8'));
@@ -260,6 +245,7 @@ async function refreshDir(
     const postScore = computeLocalScore(absDir, targetAgent);
     if (postScore.score < preScore.score) {
       for (const [filePath, content] of preRefreshContents) {
+        assertPathWithinDir(filePath, repoDir);
         const fullPath = path.resolve(repoDir, filePath);
         if (content === null) {
           try {

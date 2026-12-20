@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { appendManagedBlocks, type TargetAgent } from '../pre-commit-block.js';
+import { assertSafeFilename, assertWithinCwd } from '../../lib/sanitize.js';
 
 interface ClaudeConfig {
   claudeMd: string;
@@ -13,6 +14,7 @@ interface ClaudeConfig {
 export function writeClaudeConfig(config: ClaudeConfig): string[] {
   const written: string[] = [];
 
+  assertWithinCwd('CLAUDE.md');
   fs.writeFileSync(
     'CLAUDE.md',
     appendManagedBlocks(config.claudeMd, 'claude', config.activeTargets),
@@ -21,9 +23,11 @@ export function writeClaudeConfig(config: ClaudeConfig): string[] {
 
   if (config.rules?.length) {
     const rulesDir = path.join('.claude', 'rules');
+    assertWithinCwd(rulesDir);
     if (!fs.existsSync(rulesDir)) fs.mkdirSync(rulesDir, { recursive: true });
     for (const rule of config.rules) {
-      const rulePath = path.join(rulesDir, rule.filename);
+      const rulePath = path.join(rulesDir, assertSafeFilename(rule.filename, 'rule filename'));
+      assertWithinCwd(rulePath);
       fs.writeFileSync(rulePath, rule.content);
       written.push(rulePath);
     }
@@ -31,9 +35,11 @@ export function writeClaudeConfig(config: ClaudeConfig): string[] {
 
   if (config.skills?.length) {
     for (const skill of config.skills) {
-      const skillDir = path.join('.claude', 'skills', skill.name);
+      const skillDir = path.join('.claude', 'skills', assertSafeFilename(skill.name, 'skill name'));
+      assertWithinCwd(skillDir);
       if (!fs.existsSync(skillDir)) fs.mkdirSync(skillDir, { recursive: true });
       const skillPath = path.join(skillDir, 'SKILL.md');
+      assertWithinCwd(skillPath);
       const frontmatterLines = ['---', `name: ${skill.name}`, `description: ${skill.description}`];
       if (skill.paths?.length) {
         frontmatterLines.push('paths:');
@@ -50,6 +56,7 @@ export function writeClaudeConfig(config: ClaudeConfig): string[] {
 
   if (config.mcpServers && Object.keys(config.mcpServers).length > 0) {
     let existingServers: Record<string, unknown> = {};
+    assertWithinCwd('.mcp.json');
     try {
       if (fs.existsSync('.mcp.json')) {
         const existing = JSON.parse(fs.readFileSync('.mcp.json', 'utf-8'));

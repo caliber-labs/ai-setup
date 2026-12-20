@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { appendPreCommitBlock, appendLearningsBlock } from '../pre-commit-block.js';
 import { buildSkillContent } from '../../lib/builtin-skills.js';
+import { assertSafeFilename, assertWithinCwd } from '../../lib/sanitize.js';
 
 interface OpencodeConfig {
   agentsMd: string;
@@ -15,6 +16,7 @@ export function writeOpencodeConfig(
   const written: string[] = [];
 
   if (!agentsMdAlreadyWritten) {
+    assertWithinCwd('AGENTS.md');
     fs.writeFileSync(
       'AGENTS.md',
       appendLearningsBlock(appendPreCommitBlock(config.agentsMd, 'codex')),
@@ -24,9 +26,15 @@ export function writeOpencodeConfig(
 
   if (config.skills?.length) {
     for (const skill of config.skills) {
-      const skillDir = path.join('.opencode', 'skills', skill.name);
+      const skillDir = path.join(
+        '.opencode',
+        'skills',
+        assertSafeFilename(skill.name, 'skill name'),
+      );
+      assertWithinCwd(skillDir);
       if (!fs.existsSync(skillDir)) fs.mkdirSync(skillDir, { recursive: true });
       const skillPath = path.join(skillDir, 'SKILL.md');
+      assertWithinCwd(skillPath);
       fs.writeFileSync(skillPath, buildSkillContent(skill));
       written.push(skillPath);
     }
