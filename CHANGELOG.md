@@ -1,3 +1,9 @@
+## v1.57.6 (2026-12-20)
+
+### Bug Fixes
+
+- **security**: prevent path traversal in config writers and command injection in git diff
+
 ## v1.57.5 (2026-12-16)
 
 ### Bug Fixes
