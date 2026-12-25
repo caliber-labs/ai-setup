@@ -30,6 +30,14 @@ import {
 } from './commands/learn.js';
 import { insightsCommand } from './commands/insights.js';
 import { sourcesListCommand, sourcesAddCommand, sourcesRemoveCommand } from './commands/sources.js';
+import {
+  memoryGetCommand,
+  memoryMcpCommand,
+  memorySaveCommand,
+  memorySearchCommand,
+  memoryStatusCommand,
+  memoryTimelineCommand,
+} from './commands/memory.js';
 import { publishCommand } from './commands/publish.js';
 import { bootstrapCommand } from './commands/bootstrap.js';
 import { uninstallCommand } from './commands/uninstall.js';
@@ -213,6 +221,7 @@ program
   .option('--dry-run', 'Preview changes without writing files')
   .option('--force', 'Overwrite files edited by hand since the last sync')
   .option('--no-plugins', 'Skip Caliber builtin plugins')
+  .option('--with-claude-mem', 'Include opt-in Claude-Mem MCP server configuration')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Suppress output (for use in hooks)')
   .action(
@@ -373,5 +382,69 @@ learn
   .description('Add a learning directly (used by agent skills)')
   .option('--personal', 'Save as a personal learning instead of project-level')
   .action(tracked('learn:add', learnAddCommand));
+
+const memory = program
+  .command('memory')
+  .description('Opt-in Claude-Mem persistent cross-session memory bridge and MCP preset');
+
+memory
+  .command('status')
+  .description('Show local Claude-Mem MCP config status (pass --check-worker to probe :37777)')
+  .option('--project <name>', 'Project isolation key (defaults to path-hashed directory name)')
+  .option('--worker-url <url>', 'Loopback Claude-Mem worker URL (default http://127.0.0.1:37777)')
+  .option('--check-worker', 'Explicitly probe GET /api/health on the local worker')
+  .option('--json', 'Output as JSON')
+  .action(tracked('memory:status', memoryStatusCommand));
+
+memory
+  .command('mcp')
+  .description('Print or write pinned Claude-Mem MCP configuration (stdio or hosted HTTP)')
+  .option('--transport <kind>', 'Transport type: stdio or http (default: stdio)', 'stdio')
+  .option('--write', 'Merge claude-mem into .mcp.json (and .cursor/mcp.json if present)')
+  .option('--json', 'Output as JSON')
+  .action(tracked('memory:mcp', memoryMcpCommand));
+
+memory
+  .command('search <query>')
+  .description('Search Claude-Mem observations or semantic context')
+  .option('--project <name>', 'Project isolation key')
+  .option('--obs-type <type>', 'Observation type filter (bugfix, feature, decision, ...)')
+  .option('--type <category>', 'Result category (observations, sessions, prompts, all)')
+  .option('--semantic', 'Use POST /api/context/semantic when query length >= 3')
+  .option('--limit <n>', 'Maximum results')
+  .option('--worker-url <url>', 'Loopback Claude-Mem worker URL')
+  .option('--json', 'Output as JSON')
+  .action(tracked('memory:search', memorySearchCommand));
+
+memory
+  .command('timeline')
+  .description('Fetch chronological context around an anchor ID or query')
+  .option('--anchor <id>', 'Anchor observation ID (mutually exclusive with --query)')
+  .option('--query <text>', 'Search query to locate anchor (mutually exclusive with --anchor)')
+  .option('--project <name>', 'Project isolation key')
+  .option('--depth-before <n>', 'Entries before anchor')
+  .option('--depth-after <n>', 'Entries after anchor')
+  .option('--worker-url <url>', 'Loopback Claude-Mem worker URL')
+  .option('--json', 'Output as JSON')
+  .action(tracked('memory:timeline', memoryTimelineCommand));
+
+memory
+  .command('get <ids...>')
+  .description('Fetch full observation details by ID (read-only countAccess: false)')
+  .option('--project <name>', 'Project isolation key')
+  .option('--worker-url <url>', 'Loopback Claude-Mem worker URL')
+  .option('--json', 'Output as JSON')
+  .action(tracked('memory:get', memoryGetCommand));
+
+memory
+  .command('save <text>')
+  .description('Save a redacted observation to Claude-Mem (requires --allow-save)')
+  .option('--allow-save', 'Explicitly opt in to POST /api/memory/save')
+  .option('--title <title>', 'Observation title')
+  .option('--type <type>', 'Observation type')
+  .option('--project <name>', 'Project isolation key')
+  .option('--worker-url <url>', 'Loopback Claude-Mem worker URL')
+  .option('--json', 'Output as JSON')
+  .action(tracked('memory:save', memorySaveCommand));
 
 export { program };
