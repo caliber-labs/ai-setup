@@ -1,11 +1,12 @@
 import chalk from 'chalk';
 import path from 'path';
+import { buildClaudeMemCanonicalMcp } from '../lib/claude-mem.js';
 import { isCaliberRunning } from '../lib/lock.js';
 import { displayCaliberName } from '../lib/resolve-caliber.js';
 import { detectProviders, getAdapter } from '../sync/adapters.js';
 import { BUILTIN_PLUGINS } from '../sync/plugins.js';
 import { pickSource, sync, type SyncResult } from '../sync/reconcile.js';
-import { PROVIDER_IDS, type ProviderId } from '../sync/types.js';
+import { PROVIDER_IDS, type CanonicalItem, type ProviderId } from '../sync/types.js';
 
 export interface SyncOptions {
   from?: string;
@@ -15,6 +16,7 @@ export interface SyncOptions {
   json?: boolean;
   quiet?: boolean;
   noPlugins?: boolean;
+  withClaudeMem?: boolean;
 }
 
 function parseProvider(value: string): ProviderId {
@@ -100,13 +102,18 @@ export async function syncCommand(options: SyncOptions = {}) {
     return;
   }
 
+  const extraItems: CanonicalItem[] = options.noPlugins ? [] : [...BUILTIN_PLUGINS];
+  if (options.withClaudeMem) {
+    extraItems.push(buildClaudeMemCanonicalMcp());
+  }
+
   const result = sync({
     dir,
     from,
     to,
     dryRun: options.dryRun,
     force: options.force,
-    extraItems: options.noPlugins ? [] : BUILTIN_PLUGINS,
+    extraItems,
   });
 
   if (options.json) {
